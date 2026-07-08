@@ -11,7 +11,7 @@ description: Frequently asked questions about hardware, setup, and configuration
 
 The verified setup is an **M5Stack CoreS3** mounted in the **M5Stack StackChan servo kit** (2x feedback servos — yaw continuous-rotation + SCS0009 pitch — for pan/tilt, 12 RGB LEDs, 3D-printed chassis). You also need a Docker-capable host on your LAN (a spare PC or any Linux box with Docker) to run the voice and brain containers.
 
-See [hardware-support.md](./hardware-support.md) for the full spec table and support tiers.
+See [hardware.md](./hardware.md) for the full hardware spec.
 
 ---
 
@@ -52,15 +52,16 @@ With Piper TTS and the default local model, nothing leaves your LAN. The trade-o
 
 ### Is it safe for kids?
 
-**Kid Mode is ON by default** (`DOTTY_KID_MODE=true`). It applies age-appropriate prompt steering (not an output content filter — see below). You can disable it with `DOTTY_KID_MODE=false` for general-purpose use.
+**Kid Mode is ON by default** (`DOTTY_KID_MODE=true`). It applies age-appropriate prompt steering plus a thin blocked-words filter on spoken output (see the honest caveat below). You can disable it with `DOTTY_KID_MODE=false` for general-purpose use.
 
 What Kid Mode enforces:
 - Per-turn sandwich enforcement forces the LLM to respond in English with an emoji prefix, which limits the scope of unexpected output.
 - The persona prompt (`personas/dotty_voice.md`) defines the robot's personality and boundaries with kid-safe defaults.
 - Content and tone are constrained to be age-appropriate.
+- A blocked-words filter runs on TTS-bound LLM output ([#157](https://github.com/BrettKinny/dotty-stackchan/issues/157)): if a reply matches the blocklist (profanity, explicit content, hard drugs), the turn is replaced with a cheerful redirect before it's spoken. The same blocklist guards the dashboard say/story ingresses.
 
 What Kid Mode does **not** do:
-- Content-filter the LLM's output. If the LLM says something inappropriate, the stack passes it through. (A blocked-words output filter is planned — see [#138](https://github.com/BrettKinny/dotty-stackchan/issues/138).)
+- Guarantee inappropriate output is caught. The output filter is a word-level blocklist — weak and bypassable by phrasing the same idea in clean words. Prompt steering remains the primary defence; the filter is a backstop, not a content-safety guarantee.
 - Prevent a determined child from asking adversarial questions.
 - Guarantee the LLM won't hallucinate inappropriate content (no model can).
 
@@ -95,14 +96,14 @@ It depends on what you mean by "StackChan variant":
 - **Original Stack-chan by Shinya Ishikawa** (`meganetaaan/stack-chan`): That's a different firmware (TypeScript on Moddable SDK). The server-side infrastructure doesn't care what firmware the device runs as long as it speaks the Xiaozhi WebSocket protocol. But the original Stack-chan firmware doesn't speak Xiaozhi — so no, not without porting the firmware.
 - **Other ESP32-S3 boards running `78/xiaozhi-esp32`**: The server side will work (same WebSocket protocol), but you won't get StackChan-specific features (servos, avatar, LEDs) without board-specific firmware work.
 
-See [hardware-support.md](./hardware-support.md) for the full support matrix.
+See [hardware.md](./hardware.md) for hardware details.
 
 ---
 
 ## See also
 
 - [about.md](./about.md) — what the project is and who it's for.
-- [hardware-support.md](./hardware-support.md) — hardware requirements and support tiers.
+- [hardware.md](./hardware.md) — hardware requirements.
 - [troubleshooting.md](./troubleshooting.md) — symptom-based debugging guide.
 - [SETUP.md](SETUP.md) — deployment guide.
 

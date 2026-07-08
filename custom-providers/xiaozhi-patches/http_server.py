@@ -23,6 +23,71 @@ def _spawn(coro, *, name: str | None = None):
     return t
 
 
+# DOTTY-PATCH: play-asset path confinement. /xiaozhi/admin/play-asset hands its
+# `asset` field straight to ffmpeg (via pydub). Unauthenticated on the LAN, so
+# without confinement a caller could point the decoder at any readable file in
+# the container (existence-probe via 404-vs-403, exercise libav demuxer CVEs).
+# Restrict to known asset roots + an audio-extension allowlist. Default roots:
+# the songs mount and the dotty-behaviour assets dir (purr / security tones).
+# Override with DOTTY_PLAY_ASSET_ROOTS (os.pathsep-separated absolute paths).
+import os as _os_mod
+
+_ASSET_OK_EXT = {".opus", ".ogg", ".wav", ".mp3"}
+_DEFAULT_ASSET_ROOTS = (
+    "/opt/xiaozhi-esp32-server/config/assets",
+    "/var/lib/dotty-behaviour/assets",
+)
+
+
+def _allowed_asset_roots() -> "list[str]":
+    env = _os_mod.environ.get("DOTTY_PLAY_ASSET_ROOTS", "").strip()
+    raw = env.split(_os_mod.pathsep) if env else list(_DEFAULT_ASSET_ROOTS)
+    return [_os_mod.path.realpath(r) for r in raw if r]
+
+
+def _resolve_play_asset(asset: str) -> "str | None":
+    """Canonicalise `asset` and confirm it sits under an allowed root with an
+    allowed audio extension. Returns the real (symlink-resolved) path, or None
+    if rejected. realpath collapses `..` and resolves symlinks, so traversal
+    and symlink-escape both fail the root check."""
+    real = _os_mod.path.realpath(asset)
+    if _os_mod.path.splitext(real)[1].lower() not in _ASSET_OK_EXT:
+        return None
+    for root in _allowed_asset_roots():
+        if real == root or real.startswith(root + _os_mod.sep):
+            return real
+    return None
+
+
+# DOTTY-PATCH: admin-route authentication. The /xiaozhi/admin/* surface is
+# otherwise unauthenticated on the LAN — anyone reaching :8003 can drive the
+# robot (inject-text is a prompt-injection vector into the pi agent; set-state,
+# take-photo, play-asset, say all fire with no auth). Gate it behind a shared
+# secret: when DOTTY_ADMIN_TOKEN is set, every /xiaozhi/admin/* request must
+# carry a matching X-Admin-Token header (401 otherwise). When the env var is
+# UNSET, enforcement is off so this stays backward-compatible with deployments
+# that haven't provisioned a token yet — turn it on by setting the same secret
+# here AND in every caller (bridge, dotty-behaviour, dotty-pi-ext). OTA / WS /
+# vision paths are never gated (device-facing / separately authed).
+import hmac as _hmac
+
+_ADMIN_PREFIX = "/xiaozhi/admin/"
+
+
+@web.middleware
+async def _dotty_admin_auth_middleware(request, handler):
+    token = _os_mod.environ.get("DOTTY_ADMIN_TOKEN", "").strip()
+    if token and request.path.startswith(_ADMIN_PREFIX):
+        provided = request.headers.get("X-Admin-Token", "").strip()
+        # Compare on bytes: compare_digest raises TypeError on a non-ASCII str,
+        # so a header with a latin-1 byte (>0x7f) would 500 instead of a clean
+        # 401. encode() both sides — also keeps the strip symmetric with the
+        # env token above so an incidentally-whitespaced secret still matches.
+        if not _hmac.compare_digest(provided.encode("utf-8"), token.encode("utf-8")):
+            return web.json_response({"error": "unauthorized"}, status=401)
+    return await handler(request)
+
+
 class SimpleHttpServer:
     def __init__(self, config: dict):
         self.config = config
@@ -378,6 +443,14 @@ class SimpleHttpServer:
         if not asset_path:
             return web.json_response({"error": "asset required"}, status=400)
         import os as _os
+        # DOTTY-PATCH: confine to allowed asset roots + audio extensions before
+        # the path ever reaches ffmpeg (see _resolve_play_asset above).
+        real_path = _resolve_play_asset(asset_path)
+        if real_path is None:
+            return web.json_response(
+                {"error": "asset not permitted", "asset": asset_path}, status=403
+            )
+        asset_path = real_path
         if not _os.path.exists(asset_path):
             return web.json_response(
                 {"error": f"asset not found: {asset_path}"}, status=404
@@ -393,6 +466,20 @@ class SimpleHttpServer:
                 status=503,
             )
         resolved_id = (getattr(conn, "headers", {}) or {}).get("device-id", "") or device_id
+
+        # DOTTY-PATCH: don't clobber a live chat turn. play-asset is timer-driven
+        # on the first available device, so a purr/song landing mid-conversation
+        # would reset client_abort/client_is_speaking (below) and mark the device
+        # idle in its finally block while chat TTS is still streaming — cancelling
+        # the user's barge-in and corrupting the turn. Refuse instead; a dropped
+        # ambient asset is the correct outcome here.
+        if getattr(conn, "client_is_speaking", False) and not getattr(
+            conn, "client_abort", False
+        ):
+            return web.json_response(
+                {"error": "device busy (mid-turn)", "device_id": resolved_id},
+                status=409,
+            )
 
         async def _dispatch() -> None:
             import json as _json
@@ -597,7 +684,11 @@ class SimpleHttpServer:
             port = int(server_config.get("http_port", 8003))
 
             if port:
-                app = web.Application()
+                # DOTTY-PATCH: gate /xiaozhi/admin/* behind X-Admin-Token when
+                # DOTTY_ADMIN_TOKEN is set (no-op when unset).
+                app = web.Application(
+                    middlewares=[_dotty_admin_auth_middleware]
+                )
 
                 if not read_config_from_api:
                     app.add_routes(

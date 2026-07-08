@@ -19,6 +19,7 @@ from core.utils.textUtils import (
     FALLBACK_EMOJI,
     _SENTENCE_BOUNDARY,
     build_turn_suffix,
+    filter_tts_stream,
 )
 
 TAG = __name__
@@ -98,20 +99,30 @@ class LLMProvider(LLMProviderBase):
         if self._persona:
             messages.append({"role": "system", "content": self._persona})
 
-        # Copy the dialogue, appending the safety suffix to the last user turn.
+        # Append the safety/format suffix (emoji-prefix rule + kid-mode filter +
+        # length limits) to the final user turn. If the dialogue has no user
+        # turn — e.g. a greeter/system-only injection where the last message is
+        # system or assistant — fall back to the last message regardless of role
+        # so the constraints still reach the model; if the dialogue is empty,
+        # carry them in a standalone system message. Without this, a no-user-turn
+        # request runs completely unconstrained (no emoji, no kid-mode filter).
         last_user_idx = None
         for i, msg in enumerate(dialogue):
             if msg.get("role") == "user":
                 last_user_idx = i
+        suffix_idx = last_user_idx if last_user_idx is not None else len(dialogue) - 1
 
         for i, msg in enumerate(dialogue):
             role = msg.get("role", "user")
             if role == "system":
                 continue
             content = msg.get("content", "")
-            if i == last_user_idx:
+            if i == suffix_idx:
                 content = content + _TURN_SUFFIX
             messages.append({"role": role, "content": content})
+
+        if suffix_idx < 0:  # empty dialogue — nothing to append to
+            messages.append({"role": "system", "content": _TURN_SUFFIX})
 
         return messages
 
@@ -119,6 +130,7 @@ class LLMProvider(LLMProviderBase):
         headers = {
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
+            "X-Dotty-Voice": "true",
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -219,15 +231,23 @@ class LLMProvider(LLMProviderBase):
                 full_text.append(content)
 
                 # Emoji prefix enforcement on the first non-whitespace content.
+                # Until we've seen non-whitespace, buffer rather than yield — a
+                # leading whitespace-only delta must never reach TTS/firmware
+                # before the emoji (the firmware parses the leading glyph into a
+                # face animation, so whitespace-first breaks the contract).
                 if not emoji_checked:
                     so_far = "".join(full_text).lstrip()
-                    if so_far:
-                        emoji_checked = True
-                        if not any(so_far.startswith(e) for e in ALLOWED_EMOJIS):
-                            # Prepend fallback emoji before yielding the first
-                            # chunk.  We yield the emoji + space as a separate
-                            # chunk so the face animation fires immediately.
-                            yield f"{FALLBACK_EMOJI} "
+                    if not so_far:
+                        continue  # still all whitespace — keep buffering
+                    emoji_checked = True
+                    if not any(so_far.startswith(e) for e in ALLOWED_EMOJIS):
+                        # Prepend fallback emoji + space as a separate chunk so
+                        # the face animation fires immediately.
+                        yield f"{FALLBACK_EMOJI} "
+                    # Flush the accumulated leading text (minus the meaningless
+                    # leading whitespace) as the first real chunk.
+                    yield so_far
+                    continue
 
                 yield content
 
@@ -244,10 +264,27 @@ class LLMProvider(LLMProviderBase):
     # public interface (called by xiaozhi-server)
     # ------------------------------------------------------------------
 
+    def _on_filter_hit(self, tier, match):
+        # Local logging only — the Prometheus counter / safety ring live in
+        # the bridge container, which this provider can't reach.
+        logger.bind(tag=TAG).warning(
+            f"OpenAICompat content-filter hit tier={tier} "
+            f"pattern={match.group()!r} — turn replaced"
+        )
+
     def response(self, session_id, dialogue, **kwargs):
         """Generate a response.  Yields string chunks.
 
         Uses streaming by default.  The interface matches LLMProviderBase.
+        #157: in kid mode the stream is wrapped in the shared blocked-content
+        filter (sentence-buffered, so nothing reaches TTS before its sentence
+        is checked; a hit replaces the rest of the turn). The emoji-prefix
+        enforcement inside _response_stream runs first, so the filter sees —
+        and preserves — the leading-emoji contract.
         """
         messages = self._build_messages(dialogue)
-        yield from self._response_stream(messages)
+        yield from filter_tts_stream(
+            self._response_stream(messages),
+            KID_MODE,
+            on_hit=self._on_filter_hit,
+        )

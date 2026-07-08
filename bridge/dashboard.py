@@ -290,6 +290,13 @@ router = APIRouter(
 XIAOZHI_HOST = os.environ.get("XIAOZHI_HOST", "")
 XIAOZHI_OTA_PORT = int(os.environ.get("XIAOZHI_OTA_PORT", "8003"))
 XIAOZHI_WS_PORT = int(os.environ.get("XIAOZHI_WS_PORT", "8000"))
+_ADMIN_TOKEN = os.environ.get("DOTTY_ADMIN_TOKEN", "").strip()
+
+
+def _xiaozhi_admin_headers() -> dict[str, str]:
+    """X-Admin-Token header for /xiaozhi/admin/* requests when DOTTY_ADMIN_TOKEN
+    is set (matches the xiaozhi-server middleware); empty otherwise."""
+    return {"X-Admin-Token": _ADMIN_TOKEN} if _ADMIN_TOKEN else {}
 LOG_DIR = Path(os.environ.get("CONVO_LOG_DIR", "/var/lib/dotty-bridge/logs"))
 VOICE_CHANNELS = ("dotty", "stackchan")
 
@@ -440,7 +447,8 @@ async def _xiaozhi_device_count() -> int | None:
     import urllib.request
     def _fetch() -> int | None:
         try:
-            with urllib.request.urlopen(url, timeout=2) as r:
+            req = urllib.request.Request(url, headers=_xiaozhi_admin_headers())
+            with urllib.request.urlopen(req, timeout=2) as r:
                 if r.status != 200:
                     return None
                 data = json.loads(r.read())
@@ -598,7 +606,8 @@ async def _xiaozhi_list_songs() -> tuple[list[str], str | None]:
     import urllib.request
     def _fetch() -> tuple[list[str], str | None]:
         try:
-            with urllib.request.urlopen(url, timeout=2) as r:
+            req = urllib.request.Request(url, headers=_xiaozhi_admin_headers())
+            with urllib.request.urlopen(req, timeout=2) as r:
                 data = json.loads(r.read())
                 files = data.get("files") or []
                 return [f for f in files if isinstance(f, str)], None
@@ -638,7 +647,10 @@ async def play_song(request: Request, filename: str = Form(...)) -> Any:
     url = f"http://{XIAOZHI_HOST}:{XIAOZHI_OTA_PORT}/xiaozhi/admin/play-asset"
     def _post() -> dict:
         try:
-            r = requests.post(url, json={"asset": asset_path}, timeout=3)
+            r = requests.post(
+                url, json={"asset": asset_path},
+                headers=_xiaozhi_admin_headers(), timeout=3,
+            )
             if r.status_code == 200:
                 return {"ok": True, "sent": base, "response": f"playing {base}"}
             if r.status_code == 503 and "no device connected" in r.text:
@@ -703,6 +715,27 @@ async def _inject_or_error(request: Request, text: str, label: str) -> Any:
             unsubscribe(queue)
 
 
+def _kid_blocked(text: str) -> bool:
+    """When kid-mode is on, run `text` through the shared content filter.
+
+    Returns True if the text is blocked — the hit (log + Prometheus + safety
+    ring) is recorded inside ``content_filter()`` as a side effect. Defaults to
+    kid-mode ON when the getter is unconfigured or errors (fail safe). The
+    operator `say`/`start-story` ingresses otherwise bypass the same filter that
+    guards the voice path, so an operator (or any LAN client when dashboard auth
+    is unset) could make Dotty speak arbitrary unfiltered text.
+    """
+    getter = _state.get("kid_mode_getter")
+    try:
+        kid_on = bool(getter()) if getter else True
+    except Exception:
+        kid_on = True
+    if not kid_on:
+        return False
+    from bridge.text import content_filter
+    return content_filter(text) is not None
+
+
 @router.post("/actions/say", response_class=HTMLResponse, include_in_schema=False)
 async def say(request: Request, text: str = Form(...)) -> Any:
     text = (text or "").strip()
@@ -725,6 +758,11 @@ async def say(request: Request, text: str = Form(...)) -> Any:
         return templates.TemplateResponse(
             request, "say_result.html",
             {"ok": False, "error": "Message was empty after sanitisation."},
+        )
+    if _kid_blocked(text):
+        return templates.TemplateResponse(
+            request, "say_result.html",
+            {"ok": False, "error": "Blocked by the kid-mode content filter."},
         )
     return await _inject_or_error(request, text, label=text)
 
@@ -755,6 +793,13 @@ async def start_story(request: Request, text: str = Form(...)) -> Any:
         return templates.TemplateResponse(
             request, "say_result.html",
             {"ok": False, "error": "Seed was empty after sanitisation."},
+        )
+    if _kid_blocked(text):
+        # Block before flipping state — don't enter story_time for a seed the
+        # filter rejected.
+        return templates.TemplateResponse(
+            request, "say_result.html",
+            {"ok": False, "error": "Blocked by the kid-mode content filter."},
         )
     # Flip into story_time first if we're not already there, so the seed
     # turn lands in the right narrative state. Best-effort: a setter
@@ -1926,14 +1971,11 @@ async def host_robot_photo(device_id: str) -> Response:
 
 
 # --- "Scene context" panel for the Robot modal ---------------------------
-# Surfaces what Dotty has lately seen and heard. Composes three sources:
+# Surfaces what Dotty has lately seen and heard. Composes two sources:
 #   1. _vision_cache — most-recent VLM photo + description (room_view today,
 #      security_capture once the relays land).
 #   2. perception ring buffer — last ~20 face_detected/face_lost/sound_event/
 #      state_changed events, populated from bridge._perception_broadcast.
-#   3. security_watch.RECENT_CYCLES — last few security cycles (text-only;
-#      currently every cycle is errors=[photo_dispatch_failed,...] until the
-#      xiaozhi-server admin route lands).
 # Polled by the Robot modal every ~7 s via HTMX. Returns rendered HTML so
 # the panel can be hot-swapped without client-side JSON shuffling.
 
@@ -2004,9 +2046,8 @@ def _render_perception_event(ev: dict) -> dict:
 
 def _build_security_panel_ctx(device_id: str) -> dict:
     """Assemble the template context for security_panel.html. Pulls from
-    the vision cache getter, the perception ring (via the configured
-    getter), and bridge.security_watch.RECENT_CYCLES (filtered to
-    device_id)."""
+    the vision cache getter and the perception ring (via the configured
+    getter)."""
     cache = _vision_cache_snapshot()
     cache_entry = cache.get(device_id) or {}
 
@@ -2037,39 +2078,11 @@ def _build_security_panel_ctx(device_id: str) -> dict:
     audio_summary = _summarise_audio_from_perception(perception_events)
     perception_view = [_render_perception_event(e) for e in perception_events]
 
-    # Security cycles — pull text-only records from the existing ring buffer.
-    cycles_view: list[dict] = []
-    try:
-        from bridge import security_watch  # local import — avoid hard dep
-        all_cycles = security_watch.get_recent_cycles(limit=10)
-    except Exception:
-        all_cycles = []
-    for rec in all_cycles:
-        if rec.get("device") != device_id:
-            continue
-        # The ts on cycle records is an isoformat string from
-        # datetime.now(LOCAL_TZ); show its hh:mm:ss tail for the panel.
-        ts_iso = rec.get("ts") or ""
-        ts_short = ts_iso[11:19] if len(ts_iso) >= 19 else ts_iso
-        cycles_view.append({
-            "ts_short": ts_short,
-            "photo_desc": (rec.get("photo_desc") or "").strip(),
-            "audio_transcript": rec.get("audio_transcript") or "—",
-            "errors": rec.get("errors") or [],
-        })
-        if len(cycles_view) >= 5:
-            break
-
-    state_getter = _state.get("state_getter")
-    current_state = (state_getter() if state_getter else None) or "idle"
-
     return {
         "device_id": device_id,
-        "current_state": current_state,
         "latest_vision": latest_vision,
         "audio_summary": audio_summary,
         "perception_events": perception_view,
-        "cycles": cycles_view,
     }
 
 

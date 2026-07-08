@@ -1,5 +1,22 @@
 # Dotty
 
+## AI transparency (binding on agents)
+
+This is a human-focused project, made by humans, for humans, that is **openly
+AI-assisted**. If you are an AI agent working here, the project's AI policy
+([`AI_TRANSPARENCY.md`](./AI_TRANSPARENCY.md)) is binding on you, not just
+descriptive. The core rule: **anything you author is acknowledged as such.** In
+practice:
+
+- **Keep the `Co-Authored-By:` trailer** naming your model on every commit you
+  help write (the global commit/PR conventions already require this — honour
+  them, never strip them).
+- **Note AI assistance** in PR bodies you draft, and mark substantial AI-drafted
+  docs as such.
+- **Never present agent work as unaided human work**, and never remove existing
+  attribution. Leave the human-accountability chain intact: you propose, a human
+  reviews and is accountable for what lands. Don't merge to `main` unattended.
+
 ## What This Is
 
 Your self-hosted StackChan robot assistant. A fully self-hosted voice stack for the M5Stack **StackChan** desktop robot. The default persona is "Dotty" (customizable via `make setup`). Voice I/O routes through a self-hosted xiaozhi-esp32-server; the brain is a **pi** coding agent running in the `dotty-pi` container. No cloud AI services — fully self-hosted except for the LLM call (replaceable with local Ollama).
@@ -182,3 +199,17 @@ For hardware specs, protocol details, model internals, latent capabilities, and 
 - xiaozhi-esp32 firmware (upstream): https://github.com/78/xiaozhi-esp32
 - StackChan (hardware + firmware patches): https://github.com/m5stack/StackChan
 - Emotion protocol: https://xiaozhi.dev/en/docs/development/emotion/
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as GitHub issues on `BrettKinny/dotty-stackchan` (the `origin` remote), managed via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five canonical triage roles use their default label strings (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), orthogonal to the existing `status:*` / `area:*` labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.

@@ -130,6 +130,7 @@ class LLMProvider(LLMProviderBase):
         headers = {
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
+            "X-Dotty-Voice": "true",
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"

@@ -54,6 +54,27 @@ class XiaozhiAdminClient:
     def _headers(self) -> dict[str, str]:
         return {"X-Admin-Token": self._admin_token} if self._admin_token else {}
 
+    async def list_devices(self) -> list[str]:
+        """GET /xiaozhi/admin/devices — device-ids currently connected to xiaozhi."""
+        if not self.configured:
+            return []
+
+        def _get() -> list[str]:
+            try:
+                r = requests.get(
+                    self._url("/xiaozhi/admin/devices"),
+                    headers=self._headers(),
+                    timeout=self._timeout_s,
+                )
+                if r.status_code >= 400:
+                    return []
+                return list(r.json().get("devices", []))
+            except Exception as exc:
+                log.warning("list_devices failed: %s", exc)
+                return []
+
+        return await asyncio.to_thread(_get)
+
     def _post_sync(
         self, url: str, payload: dict[str, Any], *, label: str
     ) -> bool:

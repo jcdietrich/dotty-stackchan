@@ -44,6 +44,7 @@ from calendar_.poll import CalendarPollLoop
 from routes import audio as audio_routes
 from routes import calendar as calendar_routes
 from routes import health as health_routes
+from routes import jane as jane_routes
 from routes import perception as perception_routes
 from routes import scene_synthesis as scene_synthesis_routes
 from routes import vision as vision_routes
@@ -358,3 +359,4 @@ app.include_router(audio_routes.router)
 app.include_router(voice_routes.router)
 app.include_router(calendar_routes.router)
 app.include_router(scene_synthesis_routes.router)
+app.include_router(jane_routes.router)

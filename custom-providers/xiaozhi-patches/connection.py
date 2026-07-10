@@ -1022,6 +1022,10 @@ class ConnectionHandler:
                 else:
                     content = response
 
+                if content is not None:
+                    import re
+                    content = re.sub(r'[^\x00-\xFF\u2000-\u206F\u20A0-\u20CF\u2600-\u27BF\U0001F000-\U0001FAFF]+', '', content)
+
                 # 在llm回复中获取情绪表情，一轮对话只在开头获取一次
                 if emotion_flag and content is not None and content.strip():
                     asyncio.run_coroutine_threadsafe(
@@ -1232,6 +1236,8 @@ class ConnectionHandler:
                         f"Skipping duplicate TTS for tool {tool_call_data['name']}, already streamed"
                     )
                 else:
+                    import re
+                    text = re.sub(r'[^\x00-\xFF\u2000-\u206F\u20A0-\u20CF\u2600-\u27BF\U0001F000-\U0001FAFF]+', '', text)
                     self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text)
                     self.tts.store_tts_text(self.sentence_id, text)
                 self.dialogue.put(Message(role="assistant", content=text))

@@ -27,6 +27,10 @@ class ThinkingRequest(BaseModel):
     active: bool
 
 
+
+class TouchRequest(BaseModel):
+    text: str
+
 def get_perception_state(request: Request) -> PerceptionState:
     state = getattr(request.app.state, "perception", None)
     if state is None:
@@ -146,3 +150,12 @@ async def jane_touch(
     if not touch:
         return {"ok": True, "data": None}
     return {"ok": True, "data": touch}
+
+
+@router.post("/touch")
+async def jane_touch_store(
+    body: TouchRequest,
+    state: PerceptionState = Depends(get_perception_state),
+) -> dict[str, Any]:
+    state.touch_percept = body.text
+    return {"ok": True, "data": body.text}

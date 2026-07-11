@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -21,6 +22,7 @@ class ControlRequest(BaseModel):
     yaw_deg: int = 0
     pitch_deg: int = 0
     fresh: bool = True
+    asset: str | None = None
 
 
 class ThinkingRequest(BaseModel):
@@ -95,11 +97,23 @@ async def jane_control(
 
     elif body.action == "take_photo":
         if body.fresh:
+            state.vision_cache.pop(device_id, None)
+            event = state.register_vision_waiter(device_id)
             await xiaozhi.take_photo(device_id, "Look around")
-        vision = state.vision_cache
-        if vision:
-            latest = max(vision.values(), key=lambda v: v.get("ts_wall", 0))
-            return {"ok": True, "data": latest.get("text", "Nothing visible.")}
+            try:
+                await asyncio.wait_for(event.wait(), timeout=15.0)
+                latest = state.vision_cache.get(device_id)
+                if latest:
+                    return {"ok": True, "data": latest.get("description", "Nothing visible."), "device_id": device_id}
+            except asyncio.TimeoutError:
+                pass
+            finally:
+                state.unregister_vision_waiter(device_id, event)
+        else:
+            vision = state.vision_cache
+            if vision:
+                latest = max(vision.values(), key=lambda v: v.get("ts_wall", 0))
+                return {"ok": True, "data": latest.get("description", "Nothing visible."), "device_id": device_id}
         return {"ok": True, "data": "Dotty's camera is not available right now."}
 
     elif body.action == "abort":
@@ -112,6 +126,16 @@ async def jane_control(
 
     elif body.action == "get_state":
         return {"ok": True, "data": _summarise_state(state)}
+
+    elif body.action == "dance":
+        ok = await xiaozhi.set_state(device_id, "dance")
+        return {"ok": ok, "data": "Dotty started dancing." if ok else "Couldn't dance."}
+
+    elif body.action == "play_asset":
+        if not body.asset:
+            return {"ok": False, "data": "No asset path provided."}
+        ok = await xiaozhi.play_asset(device_id, body.asset)
+        return {"ok": ok, "data": f"Playing asset {body.asset}." if ok else "Couldn't play asset."}
 
     else:
         return {"ok": False, "data": f"Unknown action: {body.action}"}

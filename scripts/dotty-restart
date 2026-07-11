@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+
+# Restart script for Dotty
+# Can be run from anywhere via alias
+
+DOTTY_DIR="/Users/jcd/repos/dotty-stackchan"
+
+if [ ! -d "$DOTTY_DIR" ]; then
+    echo "Error: Directory $DOTTY_DIR does not exist."
+    exit 1
+fi
+
+echo "Moving to Dotty directory..."
+cd "$DOTTY_DIR" || exit 1
+
+echo "Stopping Dotty..."
+make down
+
+echo "Starting Dotty..."
+make up
+
+echo "Dotty has been restarted!"

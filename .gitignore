@@ -58,3 +58,5 @@ package-lock.json
 # binaries, easy to regenerate; not part of the repo.
 /models/
 nvs_partition.bin
+temp/
+temp/*

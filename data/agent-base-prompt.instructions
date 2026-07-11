@@ -1,0 +1,75 @@
+# agent-base-prompt.txt instructions
+
+  Yes, the code does use that file if you populate it!
+
+  The underlying server ( xiaozhi-esp32-server ) reads  agent-base-prompt.txt  and
+  uses it as a Jinja2 template to build an "enhanced" system prompt.
+
+  If you populate it, you have access to a number of variables that get injected
+  at runtime. Here are the most useful variables you can use inside your  agent-
+  base-prompt.txt  template:
+
+  •  {{base_prompt}}  — Crucial: This injects your actual persona/character prompt
+  (e.g. from your  personas/default.md  or whatever is configured). If you don't
+  include this, your robot might forget its personality!
+  •  {{today_date}}  — The current date (e.g., "2026-07-10")
+  •  {{today_weekday}}  — The current day of the week (e.g., "Friday")
+  •  {{local_address}}  — Location based on the IP address
+  •  {{weather_info}}  — Current weather info (if location is resolved)
+  •  {{lunar_date}}  — The current Lunar date
+  •  {{language}}  — The selected TTS language
+  •  {{device_id}}  — The ID of the connected device
+
+  ### Example of what you could put in  agent-base-prompt.txt :
+
+    {{base_prompt}}
+
+    You are operating in {{local_address}}.
+    Today is {{today_weekday}}, {{today_date}}.
+    The current weather is: {{weather_info}}.
+    Please answer in {{language}}.
+
+  If you leave it empty or don't include it, the system just defaults to using the
+  standard  base_prompt  without the extra context wrapping.
+
+  Here is the exhaustive list of everything you can use:
+
+  ### Core Prompt
+
+  •  {{base_prompt}}  — The underlying character prompt (usually from your persona
+  file, e.g.,  default.md ).
+
+  ### Date & Time
+
+  •  {{today_date}}  — The current date (e.g., "2026-07-10")
+  •  {{today_weekday}}  — The current day of the week (e.g., "Friday")
+  •  {{lunar_date}}  — The current Lunar date (e.g., "五月廿六")
+
+  ### Location & Environment
+
+  •  {{local_address}}  — Location based on the device's IP address (e.g., city
+  name)
+  •  {{weather_info}}  — Current weather data for that location (requires weather
+  plugin)
+  •  {{client_ip}}  — The raw IP address of the connected client
+
+  ### Context & Configuration
+
+  •  {{language}}  — The configured TTS output language (e.g., "中文" or "en-US")
+  •  {{device_id}}  — The MAC address or unique ID of the connected device
+  •  {{dynamic_context}}  — Advanced feature: Any active context data from
+  ContextDataProvider  (e.g., smart home entity states, device status, or recent
+  context flags)
+
+  ### System Quirks
+
+  •  {{current_time}}  — Oddly, the code hardcodes this variable to evaluate to
+  the literal text  "{{current_time}}"  rather than the actual time. This is
+  likely so that a downstream plugin or the LLM layer itself handles substituting
+  the real-time clock later in the pipeline.
+  •  {{emojiList}}  — Evaluates to a raw python list of emojis (e.g.,  ['😶', '🙂',
+  '😆', '😂'...] ).
+
+  Other than these, since it is evaluated as a Jinja2 template, standard Jinja2
+  syntax like  {% if ... %}  or  {% for ... %}  can technically be used to write
+  logic around these variables.

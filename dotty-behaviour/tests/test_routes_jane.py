@@ -22,6 +22,7 @@ def _make_fake_xiaozhi() -> AsyncMock:
     f.take_photo = AsyncMock(return_value=True)
     f.set_head_angles = AsyncMock(return_value=True)
     f.set_state = AsyncMock(return_value=True)
+    f.play_asset = AsyncMock(return_value=True)
     return f
 
 
@@ -61,7 +62,7 @@ def test_control_take_photo() -> None:
     with patch("routes.jane.XiaozhiAdminClient", return_value=fake):
         with TestClient(app) as client:
             state = _fresh_state()
-            state.vision_cache["dev-1"] = {"ts_wall": 100.0, "text": "I see a desk with a laptop"}
+            state.vision_cache["dev-1"] = {"ts_wall": 100.0, "description": "I see a desk with a laptop"}
             resp = client.post("/api/jane/control", json={"action": "take_photo", "fresh": True})
 
     assert resp.status_code == 200
@@ -108,13 +109,45 @@ def test_control_get_state() -> None:
     with patch("routes.jane.XiaozhiAdminClient", return_value=fake):
         with TestClient(app) as client:
             state = _fresh_state()
-            state.vision_cache["dev-1"] = {"ts_wall": 100.0, "text": "A quiet room"}
+            state.vision_cache["dev-1"] = {"ts_wall": 100.0, "description": "A quiet room"}
             resp = client.post("/api/jane/control", json={"action": "get_state"})
 
     assert resp.status_code == 200
     data = resp.json()
     assert data["ok"] is True
     assert "quiet" in data["data"]
+
+
+def test_control_dance() -> None:
+    fake = _make_fake_xiaozhi()
+    with patch("routes.jane.XiaozhiAdminClient", return_value=fake):
+        with TestClient(app) as client:
+            resp = client.post("/api/jane/control", json={"action": "dance"})
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "data": "Dotty started dancing."}
+    fake.set_state.assert_awaited_once_with("dev-1", "dance")
+
+
+def test_control_play_asset() -> None:
+    fake = _make_fake_xiaozhi()
+    with patch("routes.jane.XiaozhiAdminClient", return_value=fake):
+        with TestClient(app) as client:
+            resp = client.post("/api/jane/control", json={"action": "play_asset", "asset": "/test.wav"})
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "data": "Playing asset /test.wav."}
+    fake.play_asset.assert_awaited_once_with("dev-1", "/test.wav")
+
+
+def test_control_play_asset_missing_path() -> None:
+    fake = _make_fake_xiaozhi()
+    with patch("routes.jane.XiaozhiAdminClient", return_value=fake):
+        with TestClient(app) as client:
+            resp = client.post("/api/jane/control", json={"action": "play_asset"})
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": False, "data": "No asset path provided."}
 
 
 def test_control_unknown_action() -> None:
@@ -160,7 +193,7 @@ def test_control_kid_mode_allows_get_state() -> None:
         with TestClient(app) as client:
             app.state.kid_mode = True
             state = _fresh_state()
-            state.vision_cache["dev-1"] = {"ts_wall": 100.0, "text": "A quiet room"}
+            state.vision_cache["dev-1"] = {"ts_wall": 100.0, "description": "A quiet room"}
             resp = client.post("/api/jane/control", json={"action": "get_state"})
             app.state.kid_mode = False
 
@@ -212,7 +245,7 @@ def test_state_with_data() -> None:
     with patch("routes.jane.XiaozhiAdminClient", return_value=fake):
         with TestClient(app) as client:
             state = _fresh_state()
-            state.vision_cache["dev-1"] = {"ts_wall": 200.0, "text": "I see a sunny window"}
+            state.vision_cache["dev-1"] = {"ts_wall": 200.0, "description": "I see a sunny window"}
             state.audio_cache["dev-1"] = {"ts_wall": 200.0, "text": "Birds chirping"}
             resp = client.get("/api/jane/state")
 
@@ -238,7 +271,7 @@ def test_state_fresh_triggers_photo() -> None:
     with patch("routes.jane.XiaozhiAdminClient", return_value=fake):
         with TestClient(app) as client:
             state = _fresh_state()
-            state.vision_cache["dev-1"] = {"ts_wall": 200.0, "text": "Refreshed view"}
+            state.vision_cache["dev-1"] = {"ts_wall": 200.0, "description": "Refreshed view"}
             resp = client.get("/api/jane/state", params={"fresh": "true"})
 
     assert resp.status_code == 200

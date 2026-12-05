@@ -6,6 +6,7 @@ extend-exclude = [
     ".venv-singing",
     ".worktrees",
     "firmware",
+    "hassio/dotty/app",
     "node_modules",
     "dotty-pi-ext/node_modules",
 ]

@@ -1,0 +1,76 @@
+name: Dotty StackChan
+description: Self-hosted voice server (xiaozhi-esp32-server), perception/behaviour daemon (dotty-behaviour), and admin dashboard (bridge.py) for M5Stack StackChan
+version: "0.1.0"
+slug: dotty
+url: "https://github.com/jcdietrich/dotty-stackchan"
+
+arch:
+  - aarch64
+  - amd64
+
+startup: services
+boot: auto
+init: false
+
+hassio_api: true
+hassio_role: default
+
+ingress: true
+ingress_port: 8081
+ingress_entry: /ui
+panel_icon: mdi:robot-happy
+panel_title: Dotty
+
+ports:
+  8000/tcp: 8000
+  8003/tcp: 8003
+  8081/tcp: null
+  8090/tcp: 8090
+ports_description:
+  8000/tcp: Xiaozhi WebSocket server (StackChan LAN WiFi)
+  8003/tcp: Xiaozhi HTTP / OTA server (StackChan LAN WiFi)
+  8081/tcp: Dotty Admin Dashboard (opt-in LAN port; Ingress works without exposing this)
+  8090/tcp: Dotty Behaviour API (perception, vision explain, /api/jane)
+
+map:
+  - share:ro
+
+options:
+  host_ip: ""
+  timezone: ""
+  asr_module: "FunASR"
+  tts_module: "LocalPiper"
+  piper_voice: "en_US-bobby-medium"
+  tts_openai_url: ""
+  tts_openai_voice: "fable"
+  tts_openai_model: "tts-1-hd"
+  llm_url: "http://192.168.86.199:11434/v1"
+  llm_api_key: ""
+  llm_model: "sweetheart-core:latest"
+  persona: "dotty_voice.md"
+  narrative_llm_url: "http://192.168.86.199:11434/v1/narrative"
+  narrative_model: "qwen3.6:27b-think"
+  openrouter_api_key: ""
+  vision_api_key: ""
+  admin_token: ""
+  repo_url: ""
+
+schema:
+  host_ip: str?
+  timezone: str?
+  asr_module: list(FunASR|WhisperLocal)
+  tts_module: list(LocalPiper|OpenaiCompatTTS|EdgeTTS|StreamingEdgeTTS)
+  piper_voice: str
+  tts_openai_url: url?
+  tts_openai_voice: str?
+  tts_openai_model: str?
+  llm_url: url
+  llm_api_key: password?
+  llm_model: str
+  persona: str
+  narrative_llm_url: url?
+  narrative_model: str?
+  openrouter_api_key: password?
+  vision_api_key: password?
+  admin_token: password?
+  repo_url: str?

@@ -1,0 +1,11 @@
+#!/command/with-contenv bash
+exec 2>&1
+set -euo pipefail
+
+set -a
+[ -f /data/dotty/.env ] && . /data/dotty/.env
+set +a
+
+cd /app/dotty-behaviour
+echo "Starting dotty-behaviour (:8090)..."
+exec /opt/dotty-venv/bin/python3 -m uvicorn main:app --host 0.0.0.0 --port 8090 --log-level info

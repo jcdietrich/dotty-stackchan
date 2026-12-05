@@ -1,0 +1,11 @@
+#!/command/with-contenv bash
+exec 2>&1
+set -euo pipefail
+
+set -a
+[ -f /data/dotty/.env ] && . /data/dotty/.env
+set +a
+
+cd /app
+echo "Starting dotty-bridge dashboard (:8081)..."
+exec /opt/dotty-venv/bin/python3 bridge.py

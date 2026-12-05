@@ -1,11 +1,13 @@
 """Schema and structure validation tests for Home Assistant App manifests & workflows."""
 
+import subprocess
 from pathlib import Path
 
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HAOS_DIR = REPO_ROOT / "hassio" / "dotty"
+S6_DIR = HAOS_DIR / "rootfs" / "etc" / "s6-overlay" / "s6-rc.d"
 
 
 def test_config_yaml_contract():
@@ -54,3 +56,36 @@ def test_base_image_workflow_targets_both_arches():
     platforms = {item["platform"] for item in includes}
     assert arches == {"amd64", "aarch64"}
     assert platforms == {"linux/amd64", "linux/arm64"}
+
+
+def test_s6_overlay_service_tree_and_scripts():
+    expected = {"01-init", "xiaozhi-server", "dotty-behaviour", "dotty-bridge"}
+    contents_dir = S6_DIR / "user" / "contents.d"
+    registered = {p.name for p in contents_dir.iterdir() if p.is_file()}
+    assert registered == expected
+
+    assert (S6_DIR / "01-init" / "type").read_text(encoding="utf-8").strip() == "oneshot"
+    assert "/command/with-contenv" in (S6_DIR / "01-init" / "up").read_text(encoding="utf-8")
+
+    for svc in ("xiaozhi-server", "dotty-behaviour", "dotty-bridge"):
+        svc_dir = S6_DIR / svc
+        assert (svc_dir / "type").read_text(encoding="utf-8").strip() == "longrun"
+        deps = (svc_dir / "dependencies").read_text(encoding="utf-8").splitlines()
+        assert "01-init" in deps
+        run_script = svc_dir / "run"
+        assert run_script.is_file()
+        assert run_script.read_text(encoding="utf-8").startswith("#!/command/with-contenv bash")
+
+    # Syntax-check all shell scripts with bash -n
+    scripts = [
+        REPO_ROOT / "scripts" / "sync-haos.sh",
+        HAOS_DIR / "rootfs" / "usr" / "bin" / "dotty-init.sh",
+        HAOS_DIR / "rootfs" / "usr" / "bin" / "fetch_models.sh",
+        S6_DIR / "xiaozhi-server" / "run",
+        S6_DIR / "dotty-behaviour" / "run",
+        S6_DIR / "dotty-bridge" / "run",
+    ]
+    for script in scripts:
+        res = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)
+        assert res.returncode == 0, f"bash -n failed for {script}: {res.stderr}"
+

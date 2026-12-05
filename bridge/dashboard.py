@@ -2146,3 +2146,45 @@ async def events_stream(request: Request) -> StreamingResponse:
     )
 
 
+@router.get("/perception/feed", include_in_schema=False)
+async def perception_feed_proxy(request: Request) -> StreamingResponse:
+    """Proxy dotty-behaviour's /api/perception/feed SSE stream under /ui.
+
+    Keeps the browser's EventSource same-origin on :8081 (and compatible with
+    Home Assistant Ingress) instead of hitting :8090 directly.
+    """
+    import httpx
+
+    behaviour_url = os.environ.get("DOTTY_BEHAVIOUR_URL", "http://localhost:8090").rstrip("/")
+    upstream = f"{behaviour_url}/api/perception/feed"
+
+    async def gen():
+        yield b"retry: 5000\n\n"
+        try:
+            timeout = httpx.Timeout(connect=5.0, read=None, write=5.0, pool=5.0)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                async with client.stream("GET", upstream) as resp:
+                    if resp.status_code >= 400:
+                        yield f": upstream returned {resp.status_code}\n\n".encode()
+                        return
+                    async for chunk in resp.aiter_bytes():
+                        if await request.is_disconnected():
+                            break
+                        if chunk:
+                            yield chunk
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.debug("perception feed proxy disconnected: %s", exc)
+            yield b": perception feed unavailable\n\n"
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+

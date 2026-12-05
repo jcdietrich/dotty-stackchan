@@ -188,7 +188,7 @@ class OTAHandler(BaseHandler):
             # - http_port is used to construct OTA download URLs (server["http_port"])
             websocket_port = int(server_config.get("port", 8000))
             http_port = int(server_config.get("http_port", 8003))
-            local_ip = get_local_ip()
+            local_ip = os.environ.get("DOTTY_PUBLIC_HOST", "").strip() or get_local_ip()
 
             # Determine device model (prefer headers)
             device_model = ""

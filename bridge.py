@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).parent / "custom-providers"))
 
 import requests
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from textUtils import (  # noqa: F401  (re-exported for downstream tools)
     ALLOWED_EMOJIS,
@@ -397,8 +398,133 @@ async def lifespan(app: FastAPI):
     yield
 
 
+_SAFE_INGRESS_PATH_RE = re.compile(r"^(/[A-Za-z0-9_-]+)+$")
+_INGRESS_UI_REF_RE = re.compile(r"""(['"])(/ui(?=/|\1))""")
+_REWRITABLE_MEDIA_TYPES = (
+    "text/html",
+    "application/json",
+    "application/javascript",
+    "text/javascript",
+)
+
+
+def _extract_ingress_prefix(scope: dict[str, Any]) -> str:
+    """Return a validated X-Ingress-Path prefix or empty string.
+
+    When ``DOTTY_TRUSTED_INGRESS_PROXY`` is set (comma-separated IPs, e.g.
+    ``172.30.32.2`` on HAOS), ignore ``X-Ingress-Path`` from any other peer.
+    """
+    trusted_raw = os.environ.get("DOTTY_TRUSTED_INGRESS_PROXY", "").strip()
+    if trusted_raw:
+        trusted = {ip.strip() for ip in trusted_raw.split(",") if ip.strip()}
+        client = scope.get("client")
+        client_host = client[0] if client else ""
+        if client_host not in trusted:
+            return ""
+
+    raw = ""
+    for k, v in scope.get("headers") or ():
+        if k.lower() == b"x-ingress-path":
+            raw = v.decode("latin-1").strip().rstrip("/")
+            break
+    if not raw or raw.startswith("//") or not _SAFE_INGRESS_PATH_RE.match(raw):
+        return ""
+    return raw
+
+
+class IngressRewriteMiddleware:
+    """Header-gated ASGI middleware that prefixes /ui URLs for HA Ingress.
+
+    Strict no-op when ``X-Ingress-Path`` is absent or invalid, preserving
+    standalone Docker deployments. Never buffers ``text/event-stream`` SSE.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        prefix = _extract_ingress_prefix(scope)
+        if not prefix:
+            await self.app(scope, receive, send)
+            return
+
+        start_message: dict[str, Any] | None = None
+        body_chunks: list[bytes] = []
+        should_buffer = False
+
+        def _rewrite_headers(
+            headers: list[tuple[bytes, bytes]],
+            new_length: int | None = None,
+        ) -> list[tuple[bytes, bytes]]:
+            out: list[tuple[bytes, bytes]] = []
+            for k, v in headers:
+                kl = k.lower()
+                if new_length is not None and kl == b"content-length":
+                    continue
+                if kl in (b"location", b"hx-redirect"):
+                    val = v.decode("latin-1")
+                    if val == "/ui" or val.startswith("/ui/"):
+                        v = f"{prefix}{val}".encode("latin-1")
+                out.append((k, v))
+            if new_length is not None:
+                out.append((b"content-length", str(new_length).encode("ascii")))
+            return out
+
+        async def send_wrapper(message: dict[str, Any]) -> None:
+            nonlocal start_message, should_buffer
+            msg_type = message.get("type")
+            if msg_type == "http.response.start":
+                raw_headers = list(message.get("headers") or ())
+                content_type = ""
+                for k, v in raw_headers:
+                    if k.lower() == b"content-type":
+                        content_type = v.decode("latin-1").split(";", 1)[0].strip().lower()
+                        break
+                if content_type in _REWRITABLE_MEDIA_TYPES:
+                    should_buffer = True
+                    start_message = {**message, "headers": raw_headers}
+                else:
+                    # Streaming (text/event-stream) or binary responses pass through immediately.
+                    await send({**message, "headers": _rewrite_headers(raw_headers)})
+            elif msg_type == "http.response.body":
+                if not should_buffer:
+                    await send(message)
+                    return
+                body_chunks.append(message.get("body", b""))
+                if not message.get("more_body", False):
+                    raw_body = b"".join(body_chunks)
+                    try:
+                        text = raw_body.decode("utf-8")
+                        rewritten = _INGRESS_UI_REF_RE.sub(
+                            lambda m: f"{m.group(1)}{prefix}{m.group(2)}", text
+                        ).encode("utf-8")
+                    except UnicodeDecodeError:
+                        rewritten = raw_body
+                    assert start_message is not None
+                    start_message["headers"] = _rewrite_headers(
+                        start_message["headers"], new_length=len(rewritten)
+                    )
+                    await send(start_message)
+                    await send({"type": "http.response.body", "body": rewritten, "more_body": False})
+            else:
+                await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
 app = FastAPI(title="Dotty Bridge", lifespan=lifespan)
 app.add_middleware(CSRFMiddleware)
+app.add_middleware(IngressRewriteMiddleware)
+
+
+@app.get("/", include_in_schema=False)
+async def root_redirect() -> RedirectResponse:
+    """Redirect bare root requests to the admin dashboard."""
+    return RedirectResponse(url="/ui", status_code=307)
 
 # Prometheus exposition. Mounted as an ASGI sub-app so it shares the
 # bridge's listener — keep that listener LAN-only (bind 0.0.0.0 on a

@@ -1,0 +1,26 @@
+{# Scene context panel — Robot modal. Surfaces unique-to-the-modal data:
+   the recent perception event ring. Photo + "Sees:" + "Hears:" + current
+   state are all on the dashboard's Perception card and are intentionally
+   not duplicated here. Polled every ~7 s by HTMX from
+   /ui/security/recent/{device_id}. #}
+<div class="space-y-3 text-sm">
+
+  {# Recent perception events — rolling list of face/sound/state events. #}
+  <div>
+    <div class="text-xs text-base-content/60 mb-1">Recent activity</div>
+    {% if perception_events %}
+    <ul class="text-xs space-y-0.5 font-mono">
+      {% for ev in perception_events %}
+      <li class="flex gap-2 items-baseline">
+        <span class="text-base-content/50 w-10 flex-shrink-0">{{ ev.age_label }}</span>
+        <span class="badge badge-ghost badge-xs">{{ ev.name }}</span>
+        {% if ev.detail %}<span class="text-base-content/70 truncate">{{ ev.detail }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="text-xs text-base-content/50">— no perception events yet</div>
+    {% endif %}
+  </div>
+
+</div>

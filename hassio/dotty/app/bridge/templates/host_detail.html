@@ -1,0 +1,65 @@
+<h3 class="text-lg font-semibold mb-3">{{ title }}</h3>
+
+<dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+  {% for k, v in facts %}
+  <dt class="text-base-content/60">{{ k }}</dt>
+  <dd class="font-mono break-words">{{ v }}</dd>
+  {% endfor %}
+</dl>
+
+{# Robot slug — Scene context panel. Shows what Dotty has lately seen
+   and heard (latest VLM photo + description, recent perception events,
+   security cycles). Polls /ui/security/recent/{device_id} every 7 s.
+   Falls back to a placeholder when no device_id is known. #}
+{% if slug == "robot" %}
+<div class="mt-4">
+  {% if photo_device_id %}
+  <div id="robot-scene-context"
+       hx-get="/ui/security/recent/{{ photo_device_id }}"
+       hx-trigger="load, every 7s"
+       hx-sync="this:drop"
+       hx-swap="innerHTML">
+    <div class="text-xs text-base-content/50 py-2">Loading scene context…</div>
+  </div>
+  {% else %}
+  <div class="text-xs text-base-content/50 py-2 px-2 rounded bg-base-200">
+    No device connected — scene context unavailable.
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{# Bridge slug — host vitals absorbed from the old footer status
+   strip. CPU temp / memory / disk / uptime, with the same warn
+   colouring rules the footer used. #}
+{% if slug == "bridge" and diagnostics %}
+<div class="mt-4">
+  <div class="text-xs text-base-content/60 mb-1">Host vitals</div>
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+    <div class="rounded bg-base-200 px-2 py-1">
+      <div class="text-base-content/50">Temp</div>
+      <div class="font-mono {% if diagnostics.cpu_warn %}text-warning{% endif %}">
+        {% if diagnostics.cpu_c is not none %}{{ "%.0f"|format(diagnostics.cpu_c) }}°C{% else %}n/a{% endif %}
+      </div>
+    </div>
+    <div class="rounded bg-base-200 px-2 py-1">
+      <div class="text-base-content/50">Mem</div>
+      <div class="font-mono {% if diagnostics.mem_warn %}text-warning{% endif %}">
+        {% if diagnostics.mem_pct is not none %}{{ diagnostics.mem_pct }}%{% else %}n/a{% endif %}
+      </div>
+    </div>
+    <div class="rounded bg-base-200 px-2 py-1">
+      <div class="text-base-content/50">Disk</div>
+      <div class="font-mono {% if diagnostics.disk_warn %}text-warning{% endif %}">
+        {% if diagnostics.disk_pct is not none %}{{ diagnostics.disk_pct }}%{% else %}n/a{% endif %}
+      </div>
+    </div>
+    <div class="rounded bg-base-200 px-2 py-1">
+      <div class="text-base-content/50">Uptime</div>
+      <div class="font-mono">
+        {% if diagnostics.uptime %}{{ diagnostics.uptime }}{% else %}n/a{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}

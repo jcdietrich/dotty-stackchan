@@ -1,0 +1,70 @@
+{# LED state-arc colours. Mirror the firmware's full-ring state colours,
+   brightened to read on screen. Source of truth for the contract is
+   ../../docs/modes.md — keep this dict and the firmware palette in
+   state_manager.cpp::writePips() in sync. `dance` has no fixed firmware
+   colour (rainbow takes over the left ring) — fuchsia is dashboard-only. #}
+{% set state_led_colors = {
+  "idle":       "#6b7280",
+  "talk":       "#22c55e",
+  "story_time": "#f59e0b",
+  "security":   "#e5e7eb",
+  "sleep":      "#3b82f6",
+  "dance":      "#d946ef"
+} %}
+{# This block is rendered inside the combined State card (see dashboard.html).
+   It must NOT carry its own `.card` styling — the parent section owns the
+   card chrome so the state buttons and the contextual half below them read
+   as one connected surface. #}
+<div class="card-body p-3" data-state="{{ current }}">
+  <div class="text-xs text-base-content/60 mb-2 px-1">State</div>
+  <form hx-post="/ui/actions/state" hx-target="#state-result" hx-swap="innerHTML"
+        hx-disabled-elt="find button"
+        class="flex flex-wrap gap-2">
+    {% for s in states %}
+      {% set is_current = (s == current) %}
+      <button type="submit" name="state" value="{{ s }}"
+              class="btn btn-sm flex-1 min-w-[7rem] gap-2 {% if is_current %}btn-primary{% else %}btn-outline{% endif %}"
+              {% if not available %}disabled{% endif %}
+              title="{{ descriptions.get(s, '') }}">
+        {% if s == 'dance' %}
+        <span aria-hidden="true" class="dotty-led-rainbow"
+              style="display:inline-block;width:10px;height:10px;border-radius:9999px;flex-shrink:0;box-shadow:0 0 6px rgba(217,70,239,0.6);"></span>
+        {% else %}
+        <span aria-hidden="true"
+              style="display:inline-block;width:10px;height:10px;border-radius:9999px;flex-shrink:0;background:{{ state_led_colors.get(s, '#6b7280') }};box-shadow:0 0 6px {{ state_led_colors.get(s, '#6b7280') }}80;"></span>
+        {% endif %}
+        {{ labels.get(s, s) }}
+      </button>
+    {% endfor %}
+  </form>
+
+  {% if not available %}
+  <div class="text-xs text-base-content/50 mt-2">
+    State control not available — bridge missing the device-dispatch helper.
+  </div>
+  {% endif %}
+
+  {% if sound_spark %}
+  {# #69 — sound-localizer balance over the last 60 s. 0.5 is centred;
+     a flat line near 1.0 is the stuck-left bias tracked in #27. #}
+  <div class="mt-2 flex items-center gap-2" title="Sound-localizer balance, last 60 s">
+    <span class="text-xs text-base-content/50 whitespace-nowrap">Sound balance</span>
+    <svg viewBox="0 0 {{ sound_spark.width }} {{ sound_spark.height }}"
+         class="flex-1 h-6" preserveAspectRatio="none" aria-hidden="true">
+      <polyline points="{{ sound_spark.points }}"
+                fill="none" stroke="#22c55e" stroke-width="1.5"
+                vector-effect="non-scaling-stroke" />
+    </svg>
+    <span class="text-xs font-mono text-base-content/40">{{ "%.2f"|format(sound_spark.last) }}</span>
+  </div>
+  {% endif %}
+
+  <div id="state-result" class="mt-2 empty:hidden"></div>
+</div>
+<script>
+  (function () {
+    document.dispatchEvent(new CustomEvent('dotty-state-change', {
+      detail: {state: {{ current|tojson }}}
+    }));
+  })();
+</script>

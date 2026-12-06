@@ -38,13 +38,11 @@ def test_config_yaml_contract():
         assert schema[secret_key] == "password?"
 
 
-def test_build_yaml_matches_config_arches():
-    cfg = yaml.safe_load((HAOS_DIR / "config.yaml").read_text(encoding="utf-8"))
-    build = yaml.safe_load((HAOS_DIR / "build.yaml").read_text(encoding="utf-8"))
-
-    assert set(build["build_from"].keys()) == set(cfg["arch"])
-    for arch, image in build["build_from"].items():
-        assert image == f"ghcr.io/jcdietrich/dotty-base:{arch}"
+def test_dockerfile_uses_build_arch_without_deprecated_build_yaml():
+    assert not (HAOS_DIR / "build.yaml").exists()
+    dockerfile = (HAOS_DIR / "Dockerfile").read_text(encoding="utf-8")
+    assert "ARG BUILD_ARCH=amd64" in dockerfile
+    assert "FROM ghcr.io/jcdietrich/dotty-base:${BUILD_ARCH}" in dockerfile
 
 
 def test_base_image_workflow_targets_both_arches():

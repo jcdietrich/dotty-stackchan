@@ -114,7 +114,7 @@ The old third layer — a `_ensure_emoji_prefix` fallback in `bridge.py` — onl
 - `dotty-pi/`, `dotty-pi-ext/`, `dotty-behaviour/` — the pi agent container, its voice-tool extension, and the perception/greeter service (see Config Files above)
 - `firmware/` — StackChan firmware patches, remote config, and server-side OTA assets
 - `personas/` — swappable robot persona prompts
-- `hassio/dotty/` — Home Assistant App packaging (`config.yaml`, `build.yaml`, `Dockerfile.base`, `Dockerfile`, s6-overlay `rootfs/`, and synced `app/` mirror; maintain parity with `scripts/sync-haos.sh`)
+- `hassio/dotty/` — Home Assistant App packaging (`config.yaml`, `Dockerfile.base`, `Dockerfile`, s6-overlay `rootfs/`, and synced `app/` mirror; maintain parity with `scripts/sync-haos.sh`)
 - `docs/` — deep technical reference (architecture, hardware, protocols, brain, latent capabilities)
 
 ## Make Targets

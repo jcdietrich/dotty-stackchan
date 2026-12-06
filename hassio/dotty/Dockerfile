@@ -1,5 +1,5 @@
-ARG BUILD_FROM=ghcr.io/jcdietrich/dotty-base:amd64
-FROM ${BUILD_FROM}
+ARG BUILD_ARCH=amd64
+FROM ghcr.io/jcdietrich/dotty-base:${BUILD_ARCH}
 
 # Copy synced Dotty application code (fast top layer built locally by HAOS)
 COPY app /app

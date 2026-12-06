@@ -101,6 +101,14 @@ Then:
 - [`docs/quickstart.md`](./docs/quickstart.md) — 15-minute happy path: flash, configure, first turn. Includes placeholder substitution table, deployment layout, endpoints, reboot survival, and common ops snippets.
 - [`docs/troubleshooting.md`](./docs/troubleshooting.md) — symptom-first lookup for common (and obscure) failure modes.
 
+### Home Assistant OS (App)
+
+This repository is also a **Home Assistant App repository** (multi-arch `amd64` + `aarch64`, bundling `xiaozhi-esp32-server`, `dotty-behaviour`, and the `bridge.py` dashboard via HA Ingress without `dotty-pi`):
+
+1. In Home Assistant, open **Settings → Apps → App Store → Repositories** and add `https://github.com/jcdietrich/dotty-stackchan`.
+2. Install **Dotty StackChan**, set `host_ip` (LAN IP reachable by StackChan WiFi) and `llm_url`, and start the App.
+3. Full HAOS setup, model provisioning, `/share/dotty/` overrides, and network notes live in [`hassio/dotty/DOCS.md`](./hassio/dotty/DOCS.md).
+
 ## Support
 
 Questions, bugs, or "this didn't work for me" → [open a GitHub issue](https://github.com/BrettKinny/dotty-stackchan/issues). That's the best way to reach me. Occasional updates also go up on [r/stackchan](https://www.reddit.com/r/stackchan/).

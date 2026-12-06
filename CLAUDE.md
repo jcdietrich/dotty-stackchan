@@ -114,6 +114,7 @@ The old third layer — a `_ensure_emoji_prefix` fallback in `bridge.py` — onl
 - `dotty-pi/`, `dotty-pi-ext/`, `dotty-behaviour/` — the pi agent container, its voice-tool extension, and the perception/greeter service (see Config Files above)
 - `firmware/` — StackChan firmware patches, remote config, and server-side OTA assets
 - `personas/` — swappable robot persona prompts
+- `hassio/dotty/` — Home Assistant App packaging (`config.yaml`, `build.yaml`, `Dockerfile.base`, `Dockerfile`, s6-overlay `rootfs/`, and synced `app/` mirror; maintain parity with `scripts/sync-haos.sh`)
 - `docs/` — deep technical reference (architecture, hardware, protocols, brain, latent capabilities)
 
 ## Make Targets
@@ -133,6 +134,7 @@ Run `make help` for the full list. Key targets:
 - **Restart pipeline**: `ssh <XIAOZHI_USER>@<XIAOZHI_HOST> 'cd <XIAOZHI_PATH> && docker compose restart'`
 - **Test the dashboard service**: `curl http://<XIAOZHI_HOST>:8081/health`
 - **Test dotty-behaviour**: `curl http://<XIAOZHI_HOST>:8090/health`
+- **Sync HA App mirror**: `scripts/sync-haos.sh` (verify parity with `scripts/sync-haos.sh --check`) after editing `bridge.py`, `bridge/`, `dotty-behaviour/`, `custom-providers/`, `personas/`, `songs/`, or `dances.py`
 
 ## Firmware iteration
 

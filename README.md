@@ -109,6 +109,8 @@ This repository is also a **Home Assistant App repository** (multi-arch `amd64` 
 2. Install **Dotty StackChan**, set `host_ip` (LAN IP reachable by StackChan WiFi) and `llm_url`, and start the App.
 3. Full HAOS setup, model provisioning, `/share/dotty/` overrides, and network notes live in [`hassio/dotty/DOCS.md`](./hassio/dotty/DOCS.md).
 
+This repository also ships an independent Home Assistant App, **Jane MQTT Camera Bridge** ([`hassio/jane-camera-bridge/`](./hassio/jane-camera-bridge/)), which gives Jane bi-directional MQTT PTZ control, on-demand stills, and throttled motion/person stills over Home Assistant Tapo cameras with **zero dependency on Dotty**. See [`hassio/jane-camera-bridge/DOCS.md`](./hassio/jane-camera-bridge/DOCS.md) and [`hassio/jane-camera-bridge/README.md`](./hassio/jane-camera-bridge/README.md) for HAOS and standalone Docker setup.
+
 ## Support
 
 Questions, bugs, or "this didn't work for me" → [open a GitHub issue](https://github.com/BrettKinny/dotty-stackchan/issues). That's the best way to reach me. Occasional updates also go up on [r/stackchan](https://www.reddit.com/r/stackchan/).

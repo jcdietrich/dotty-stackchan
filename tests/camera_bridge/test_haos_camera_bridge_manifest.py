@@ -15,7 +15,7 @@ APP_DIR = REPO_ROOT / "hassio" / "jane-camera-bridge"
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from camera_bridge.haos_options import write_runtime_config_from_haos  # noqa: E402
+from camera_bridge.haos_options import translate_haos_options, write_runtime_config_from_haos  # noqa: E402
 
 
 def test_haos_manifest_contract():
@@ -99,6 +99,28 @@ def test_haos_options_translation_two_cameras_and_no_secret_in_yaml(tmp_path, mo
     parsed = yaml.safe_load(yaml_text)
     assert [c["camera_id"] for c in parsed["cameras"]] == ["living_room", "office"]
     assert parsed["mqtt"]["host"] == "core-mosquitto"
+
+
+def test_haos_options_preserves_explicit_tls_port_with_supervisor_host():
+    options = {
+        "mqtt_host": "",
+        "mqtt_port": 8883,
+        "mqtt_username": "camera_bridge",
+        "mqtt_password": "pw",
+        "mqtt_tls_enabled": True,
+        "cameras": [
+            {
+                "camera_id": "living_room",
+                "camera_entity": "camera.living_room_hd",
+                "preset_select_entity": "select.living_room_move_to_preset",
+                "privacy_switch_entity": "switch.living_room_privacy",
+            }
+        ],
+    }
+    cfg_dict, _ = translate_haos_options(options, supervisor_mqtt=("core-mosquitto", 1883))
+    assert cfg_dict["mqtt"]["host"] == "core-mosquitto"
+    assert cfg_dict["mqtt"]["port"] == 8883
+    assert cfg_dict["mqtt"]["tls_enabled"] is True
 
 
 def test_camera_bridge_has_zero_dotty_imports():

@@ -40,12 +40,17 @@ def translate_haos_options(
 ) -> tuple[dict[str, Any], str]:
     """Build non-secret YAML dict plus secret mqtt_password to pass via MQTT_PASSWORD env."""
     mqtt_host = str(options.get("mqtt_host") or "").strip()
-    mqtt_port = int(options.get("mqtt_port") or 1883)
+    raw_port = options.get("mqtt_port")
+    mqtt_port = int(raw_port) if raw_port else None
     if not mqtt_host:
         if supervisor_mqtt:
-            mqtt_host, mqtt_port = supervisor_mqtt
+            mqtt_host = supervisor_mqtt[0]
+            if mqtt_port is None:
+                mqtt_port = supervisor_mqtt[1]
         else:
             mqtt_host = "core-mosquitto"
+    if mqtt_port is None:
+        mqtt_port = 1883
 
     mqtt_password = str(options.get("mqtt_password") or "")
 

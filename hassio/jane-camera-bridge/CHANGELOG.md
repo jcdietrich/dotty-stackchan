@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Preserve explicit `mqtt_port` (e.g., `8883` for TLS) when `mqtt_host` is left blank for Supervisor auto-discovery.
+
 ## 0.1.1
 
 - Log the MQTT error message, target `host:port`, `username`, and `tls` flag on disconnect (never the password) for faster troubleshooting.

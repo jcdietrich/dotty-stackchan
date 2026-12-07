@@ -1,0 +1,52 @@
+# Example configuration for Jane MQTT Camera Bridge (standalone Docker)
+# In HAOS App mode, options are configured in the Home Assistant UI and
+# translated automatically at startup.
+
+home_assistant:
+  # In standalone Docker, set HA_URL / HA_TOKEN env vars or specify here:
+  url: "http://192.168.1.50:8123/api"
+  # token: "${HA_TOKEN}"  # Prefer HA_TOKEN env var over plaintext in YAML
+
+mqtt:
+  host: "192.168.1.50"
+  port: 1883
+  username: "camera_bridge"
+  # password: "${MQTT_PASSWORD}"  # Prefer MQTT_PASSWORD env var
+  topic_prefix: "jane/cameras"
+  tls_enabled: false
+  tls_verify: true
+  # ca_cert: "/certs/ca.crt"
+
+# Global Home Assistant input_boolean toggle to pause all camera captures & moves
+kill_switch_entity: "input_boolean.jane_camera_pause"
+
+ambient_enabled: true
+
+timing:
+  settle_seconds: 2.5
+  echo_suppression_seconds: 15.0
+  motion_cooldown_seconds: 120.0
+  command_min_interval_seconds: 3.0
+  ha_timeout_seconds: 10.0
+
+cameras:
+  - camera_id: "living_room"
+    camera_entity: "camera.living_room_hd"
+    preset_select_entity: "select.living_room_move_to_preset"
+    privacy_switch_entity: "switch.living_room_privacy"
+    motion_sensor_entity: "binary_sensor.living_room_cell_motion_detection"
+    person_sensor_entity: "binary_sensor.living_room_person_detection"
+    ptz_up_entity: "button.living_room_move_up"
+    ptz_down_entity: "button.living_room_move_down"
+    ptz_left_entity: "button.living_room_move_left"
+    ptz_right_entity: "button.living_room_move_right"
+
+  - camera_id: "office"
+    camera_entity: "camera.office_hd"
+    preset_select_entity: "select.office_move_to_preset"
+    privacy_switch_entity: "switch.office_privacy"
+    motion_sensor_entity: "binary_sensor.office_cell_motion_detection"
+    ptz_up_entity: "button.office_move_up"
+    ptz_down_entity: "button.office_move_down"
+    ptz_left_entity: "button.office_move_left"
+    ptz_right_entity: "button.office_move_right"

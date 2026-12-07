@@ -1,6 +1,6 @@
 name: Jane MQTT Camera Bridge
 description: Standalone Home Assistant <-> MQTT camera agency bridge giving Jane PTZ preset/nudge control, on-demand stills, and throttled motion stills over Tapo cameras (independent of Dotty)
-version: "0.1.0"
+version: "0.1.1"
 slug: jane_camera_bridge
 url: "https://github.com/jcdietrich/dotty-stackchan"
 

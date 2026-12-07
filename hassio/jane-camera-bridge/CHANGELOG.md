@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Log the MQTT error message, target `host:port`, `username`, and `tls` flag on disconnect (never the password) for faster troubleshooting.
+
 ## 0.1.0
 
 - Initial release of Jane MQTT Camera Bridge (standalone HAOS App and Docker container, independent of Dotty).

@@ -193,7 +193,16 @@ class MqttTransport:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.warning("MQTT disconnected (%s); reconnecting in %.1fs", type(exc).__name__, backoff)
+                logger.warning(
+                    "MQTT disconnected (%s: %s) target=%s:%d user=%s tls=%s; reconnecting in %.1fs",
+                    type(exc).__name__,
+                    str(exc) or "no details",
+                    self._config.host,
+                    self._config.port,
+                    self._config.username,
+                    self._config.tls_enabled,
+                    backoff,
+                )
             finally:
                 self.attach_client(None)
 

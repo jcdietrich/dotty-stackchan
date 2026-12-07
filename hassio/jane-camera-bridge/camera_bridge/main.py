@@ -10,6 +10,7 @@ import signal
 import sys
 from pathlib import Path
 
+from .ambient import MotionStillConsumer
 from .config import BridgeConfig, load_config
 from .engine import CameraEngine
 from .ha_client import HAClient
@@ -34,9 +35,13 @@ async def run_bridge(config: BridgeConfig) -> None:
     transport: MqttTransport
     tracker: HAStateTracker
     engine: CameraEngine
+    ambient: MotionStillConsumer
 
     async def on_state_change(camera_id: str) -> None:
         await transport.publish_state(tracker.snapshot(camera_id))
+
+    async def on_motion_event(camera_id: str, trigger_kind: str) -> None:
+        await ambient.handle_motion_event(camera_id, trigger_kind)
 
     async def on_mqtt_connected() -> None:
         for cam in config.cameras:
@@ -50,13 +55,24 @@ async def run_bridge(config: BridgeConfig) -> None:
         on_command=on_command,
         on_connected=on_mqtt_connected,
     )
-    tracker = HAStateTracker(config, on_state_change=on_state_change)
+    tracker = HAStateTracker(
+        config,
+        on_state_change=on_state_change,
+        on_motion_event=on_motion_event,
+    )
     engine = CameraEngine(
         config,
         tracker,
         ha_client,
         publish_still=transport.publish_still,
         publish_error=transport.publish_error,
+    )
+    ambient = MotionStillConsumer(
+        config,
+        tracker,
+        engine,
+        ha_client,
+        publish_still=transport.publish_still,
     )
 
     ws_task = asyncio.create_task(tracker.run_forever(ha_client, stop_event))

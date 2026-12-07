@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Default `narrative_model` to empty so it inherits `llm_model` (avoiding loading a second model like `qwen3.6:27b-think` into VRAM).
+
 ## 0.1.1
 
 - Fix HAOS Supervisor option validation for empty optional URL fields (`tts_openai_url`, `narrative_llm_url`) by changing their schema type from `url?` to `str?`.

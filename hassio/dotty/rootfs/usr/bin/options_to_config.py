@@ -287,7 +287,7 @@ def convert_options(
     persona = str(options.get("persona") or "dotty_voice.md").strip()
 
     narrative_llm_url = str(options.get("narrative_llm_url") or "").strip()
-    narrative_model = str(options.get("narrative_model") or "qwen3.6:27b-think").strip()
+    narrative_model = str(options.get("narrative_model") or "").strip() or llm_model
     openrouter_api_key = str(options.get("openrouter_api_key") or "").strip()
     vision_api_key = str(options.get("vision_api_key") or "").strip()
     repo_url = str(options.get("repo_url") or "").strip()

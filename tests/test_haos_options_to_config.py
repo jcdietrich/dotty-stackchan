@@ -67,6 +67,7 @@ def test_default_options_generate_valid_env_and_config(tmp_path):
     assert env["DOTTY_PIPER_VOICE"] == "en_US-bobby-medium"
     assert "/app/songs" in env["DOTTY_PLAY_ASSET_ROOTS"]
     assert env["DOTTY_REPO_URL"] == "https://github.com/jcdietrich/dotty-stackchan"
+    assert env["NARRATIVE_MODEL"] == "sweetheart-core:latest"
     # KTD9: vision key unset -> idle photographer off; narrative set -> dreamer/dance on
     assert env["IDLE_PHOTOGRAPHER_ENABLED"] == "0"
     assert env["DREAMER_ENABLED"] == "1"

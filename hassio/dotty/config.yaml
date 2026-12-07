@@ -1,6 +1,6 @@
 name: Dotty StackChan
 description: Self-hosted voice server (xiaozhi-esp32-server), perception/behaviour daemon (dotty-behaviour), and admin dashboard (bridge.py) for M5Stack StackChan
-version: "0.1.1"
+version: "0.1.2"
 slug: dotty
 url: "https://github.com/jcdietrich/dotty-stackchan"
 
@@ -49,7 +49,7 @@ options:
   llm_model: "sweetheart-core:latest"
   persona: "dotty_voice.md"
   narrative_llm_url: "http://192.168.86.199:11434/v1/narrative"
-  narrative_model: "qwen3.6:27b-think"
+  narrative_model: ""
   openrouter_api_key: ""
   vision_api_key: ""
   admin_token: ""

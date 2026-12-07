@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- Fix Home Assistant Ingress 404 (`{"detail":"Not Found"}`): remove leading-slash `ingress_entry: /ui` (which caused HA Supervisor to send `//ui`), accept both `/ui` and `/ui/` without host-relative redirects, and normalize repeated leading slashes in `IngressRewriteMiddleware`.
+
 ## 0.1.2
 
 - Default `narrative_model` to empty so it inherits `llm_model` (avoiding loading a second model like `qwen3.6:27b-think` into VRAM).

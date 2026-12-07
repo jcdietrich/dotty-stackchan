@@ -447,6 +447,11 @@ class IngressRewriteMiddleware:
             await self.app(scope, receive, send)
             return
 
+        # Collapse accidental double leading slashes (e.g. //ui from HA Ingress)
+        path = scope.get("path", "")
+        if path.startswith("//"):
+            scope = {**scope, "path": "/" + path.lstrip("/")}
+
         prefix = _extract_ingress_prefix(scope)
         if not prefix:
             await self.app(scope, receive, send)

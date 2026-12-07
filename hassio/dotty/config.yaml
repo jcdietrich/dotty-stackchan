@@ -1,6 +1,6 @@
 name: Dotty StackChan
 description: Self-hosted voice server (xiaozhi-esp32-server), perception/behaviour daemon (dotty-behaviour), and admin dashboard (bridge.py) for M5Stack StackChan
-version: "0.1.2"
+version: "0.1.3"
 slug: dotty
 url: "https://github.com/jcdietrich/dotty-stackchan"
 
@@ -17,7 +17,6 @@ hassio_role: default
 
 ingress: true
 ingress_port: 8081
-ingress_entry: /ui
 panel_icon: mdi:robot-happy
 panel_title: Dotty
 

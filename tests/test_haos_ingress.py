@@ -52,6 +52,41 @@ def test_dashboard_html_rewritten_under_ingress():
     assert "new EventSource('/api/perception/feed')" not in body
 
 
+def test_dashboard_trailing_slash_returns_200_without_redirect():
+    prefix = "/api/hassio_ingress/tok_slash"
+    r = client.get("/ui/", headers={"X-Ingress-Path": prefix}, follow_redirects=False)
+    assert r.status_code == 200
+    assert f'src="{prefix}/ui/static/htmx.min.js"' in r.text
+
+
+def test_double_leading_slash_normalized():
+    import asyncio
+
+    sent = []
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "//ui",
+        "raw_path": b"//ui",
+        "query_string": b"",
+        "headers": [(b"host", b"127.0.0.1:8081"), (b"x-ingress-path", b"/api/hassio_ingress/abc")],
+        "client": ("172.30.32.2", 12345),
+        "server": ("127.0.0.1", 8081),
+    }
+
+    async def recv():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(msg):
+        sent.append(msg)
+
+    asyncio.run(_bridge_mod.app(scope, recv, send))
+    assert sent[0]["status"] == 200
+
+
 def test_dashboard_html_untouched_without_ingress():
     r = client.get("/ui")
     assert r.status_code == 200

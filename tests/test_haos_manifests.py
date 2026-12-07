@@ -18,7 +18,7 @@ def test_config_yaml_contract():
     assert cfg["init"] is False
     assert cfg["ingress"] is True
     assert cfg["ingress_port"] == 8081
-    assert cfg["ingress_entry"] == "/ui"
+    assert "ingress_entry" not in cfg
     assert cfg["hassio_api"] is True
     assert cfg["hassio_role"] == "default"
     assert "homeassistant_api" not in cfg

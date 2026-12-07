@@ -406,6 +406,7 @@ def _stackchan_last_seen() -> float | None:
 
 
 @router.get("", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def dashboard(request: Request) -> Any:
     return templates.TemplateResponse(
         request, "dashboard.html",

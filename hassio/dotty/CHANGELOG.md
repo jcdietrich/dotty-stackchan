@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Fix HAOS Supervisor option validation for empty optional URL fields (`tts_openai_url`, `narrative_llm_url`) by changing their schema type from `url?` to `str?`.
+
 ## 0.1.0
 
 - Initial Home Assistant App release for Dotty StackChan.

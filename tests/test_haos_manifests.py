@@ -36,6 +36,10 @@ def test_config_yaml_contract():
     assert set(options.keys()) == set(schema.keys())
     for secret_key in ("admin_token", "llm_api_key", "vision_api_key", "openrouter_api_key"):
         assert schema[secret_key] == "password?"
+    # HA Supervisor rejects empty string "" for `url` / `url?` schema types
+    for key, typ in schema.items():
+        if str(typ).startswith("url"):
+            assert options[key], f"option {key!r} with schema {typ!r} cannot default to empty string"
 
 
 def test_dockerfile_uses_build_arch_without_deprecated_build_yaml():

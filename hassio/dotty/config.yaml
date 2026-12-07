@@ -1,6 +1,6 @@
 name: Dotty StackChan
 description: Self-hosted voice server (xiaozhi-esp32-server), perception/behaviour daemon (dotty-behaviour), and admin dashboard (bridge.py) for M5Stack StackChan
-version: "0.1.0"
+version: "0.1.1"
 slug: dotty
 url: "https://github.com/jcdietrich/dotty-stackchan"
 
@@ -61,14 +61,14 @@ schema:
   asr_module: list(FunASR|WhisperLocal)
   tts_module: list(LocalPiper|OpenaiCompatTTS|EdgeTTS|StreamingEdgeTTS)
   piper_voice: str
-  tts_openai_url: url?
+  tts_openai_url: str?
   tts_openai_voice: str?
   tts_openai_model: str?
   llm_url: url
   llm_api_key: password?
   llm_model: str
   persona: str
-  narrative_llm_url: url?
+  narrative_llm_url: str?
   narrative_model: str?
   openrouter_api_key: password?
   vision_api_key: password?

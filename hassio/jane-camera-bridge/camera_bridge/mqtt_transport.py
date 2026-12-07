@@ -75,7 +75,13 @@ class MqttTransport:
             return
         topic = f"{self._prefix}/{still.camera_id}/still"
         # R14: stills MUST NEVER be retained and image_b64 MUST NEVER be logged
-        await self._client.publish(topic, still.to_json(), retain=False, qos=1)
+        try:
+            await self._client.publish(topic, still.to_json(), retain=False, qos=1)
+        except Exception as exc:
+            logger.warning(
+                "MQTT still publish failed (%s): %s", type(exc).__name__, still.log_summary()
+            )
+            return
         logger.info("Published still %s", still.log_summary())
 
     async def publish_error(self, error: CameraErrorPayload) -> None:
@@ -83,7 +89,16 @@ class MqttTransport:
             logger.warning("Dropping error publish while MQTT disconnected: %s", error.code)
             return
         topic = f"{self._prefix}/{error.camera_id}/error"
-        await self._client.publish(topic, error.to_json(), retain=False, qos=1)
+        try:
+            await self._client.publish(topic, error.to_json(), retain=False, qos=1)
+        except Exception as exc:
+            logger.warning(
+                "MQTT error publish failed (%s) camera_id=%s code=%s",
+                type(exc).__name__,
+                error.camera_id,
+                error.code,
+            )
+            return
         logger.info(
             "Published command error camera_id=%s code=%s request_id=%s",
             error.camera_id,
@@ -96,7 +111,14 @@ class MqttTransport:
             return
         topic = f"{self._prefix}/{state.camera_id}/state"
         # R11: per-camera state is always retained
-        await self._client.publish(topic, state.to_json(), retain=True, qos=1)
+        try:
+            await self._client.publish(topic, state.to_json(), retain=True, qos=1)
+        except Exception as exc:
+            logger.warning(
+                "MQTT state publish failed (%s) camera_id=%s",
+                type(exc).__name__,
+                state.camera_id,
+            )
 
     async def handle_inbound_message(
         self, topic: str, payload: bytes | str, *, retain: bool

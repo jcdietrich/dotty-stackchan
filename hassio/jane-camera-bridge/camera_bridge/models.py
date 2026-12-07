@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 MAX_COMMAND_PAYLOAD_BYTES = 4096
 MAX_REQUEST_ID_LEN = 64
-REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")
 
 CommandAction = Literal["preset", "nudge", "capture"]
 NudgeDirection = Literal["up", "down", "left", "right"]

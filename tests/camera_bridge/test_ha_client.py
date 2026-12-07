@@ -144,7 +144,7 @@ async def test_state_tracker_fail_closed_before_sync_and_on_disconnect():
             {"entity_id": "switch.living_room_privacy", "state": "off", "attributes": {}},
             {
                 "entity_id": "select.living_room_move_to_preset",
-                "state": "desk",
+                "state": "unknown",
                 "attributes": {"options": ["desk", "door"]},
             },
             {"entity_id": "binary_sensor.living_room_motion", "state": "off", "attributes": {}},
@@ -154,8 +154,9 @@ async def test_state_tracker_fail_closed_before_sync_and_on_disconnect():
     assert snap1.online is True
     assert snap1.privacy_mode is False
     assert snap1.kill_switch is False
+    # Presets MUST populate even when select.* starts in "unknown" state
     assert snap1.available_presets == ["desk", "door"]
-    assert snap1.current_preset == "desk"
+    assert snap1.current_preset is None
 
     # Privacy mode turns on & preset select becomes unavailable -> cached presets preserved!
     await tracker.handle_state_changed(

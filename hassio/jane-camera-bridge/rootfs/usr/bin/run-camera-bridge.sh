@@ -6,8 +6,8 @@ if [[ -n "${CAMERA_BRIDGE_CONFIG:-}" && -f "${CAMERA_BRIDGE_CONFIG}" ]]; then
   exec python -m camera_bridge.main --config "${CAMERA_BRIDGE_CONFIG}"
 fi
 
-# HAOS App mode: translate /data/options.json into non-secret YAML and pass MQTT_PASSWORD via env
-if [[ -f /data/options.json ]]; then
+# HAOS App mode: translate /data/options.json (or Supervisor /addons/self/info) into non-secret YAML
+if [[ -f /data/options.json || -n "${SUPERVISOR_TOKEN:-}" ]]; then
   RUNTIME_YAML="/tmp/camera-bridge.yaml"
   MQTT_PASSWORD="$(python -c '
 from pathlib import Path

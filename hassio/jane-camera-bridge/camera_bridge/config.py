@@ -11,7 +11,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
-CAMERA_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+CAMERA_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
 LOCAL_MQTT_HOSTNAMES = {"localhost", "core-mosquitto", "mosquitto"}
 
 
@@ -37,6 +37,8 @@ class HomeAssistantConfig(BaseModel):
         cleaned = v.strip().rstrip("/")
         if not cleaned.startswith(("http://", "https://")):
             raise ValueError("home_assistant.url must start with http:// or https://")
+        if not cleaned.endswith("/api"):
+            cleaned = f"{cleaned}/api"
         return cleaned
 
     @field_validator("token")
@@ -85,6 +87,8 @@ class MqttConfig(BaseModel):
     @classmethod
     def _clean_prefix(cls, v: str) -> str:
         cleaned = v.strip().strip("/")
+        if not cleaned:
+            raise ValueError("topic_prefix must not be empty")
         if "+" in cleaned or "#" in cleaned:
             raise ValueError("topic_prefix must not contain MQTT wildcards")
         return cleaned

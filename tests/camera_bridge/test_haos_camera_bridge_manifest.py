@@ -37,7 +37,8 @@ def test_haos_manifest_contract():
 def test_dockerfile_non_root_and_run_script_syntax():
     dockerfile = (APP_DIR / "Dockerfile").read_text(encoding="utf-8")
     assert "USER bridge" in dockerfile
-    assert "ARG BUILD_FROM=" in dockerfile
+    assert "ARG PYTHON_IMAGE=" in dockerfile
+    assert "ARG BUILD_FROM" not in dockerfile
 
     run_script = APP_DIR / "rootfs" / "usr" / "bin" / "run-camera-bridge.sh"
     assert run_script.is_file()

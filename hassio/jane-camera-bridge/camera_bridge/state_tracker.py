@@ -136,11 +136,11 @@ class HAStateTracker:
             cam_state.privacy_raw = str(state_val) if state_val is not None else None
             return camera_id
         if role == "preset":
+            options = attrs.get("options")
+            if isinstance(options, list) and options:
+                cam_state.cached_presets = [str(opt) for opt in options]
             if state_val not in UNAVAILABLE_STATES:
                 cam_state.current_preset = str(state_val)
-                options = attrs.get("options")
-                if isinstance(options, list) and options:
-                    cam_state.cached_presets = [str(opt) for opt in options]
             else:
                 cam_state.current_preset = None
             return camera_id

@@ -65,6 +65,8 @@ def _valid_raw_config() -> dict:
 
 def test_valid_two_camera_config_and_defaults():
     cfg = BridgeConfig.model_validate(_valid_raw_config())
+    assert cfg.home_assistant.url == "http://192.168.1.50:8123/api"
+    assert cfg.home_assistant.ws_url == "ws://192.168.1.50:8123/api/websocket"
     assert [c.camera_id for c in cfg.cameras] == ["living_room", "office"]
     assert cfg.timing.settle_seconds == 2.5
     assert cfg.timing.echo_suppression_seconds == 15.0
@@ -140,11 +142,16 @@ def test_duplicate_or_wildcard_camera_id_rejected():
     with pytest.raises(ValidationError, match="duplicate"):
         BridgeConfig.model_validate(raw)
 
-    for bad_id in ("living/room", "living+room", "living#room", "bad room", ""):
+    for bad_id in ("living/room", "living+room", "living#room", "bad room", "", "living_room\n"):
         raw_bad = _valid_raw_config()
         raw_bad["cameras"][0]["camera_id"] = bad_id
         with pytest.raises(ValidationError):
             BridgeConfig.model_validate(raw_bad)
+
+    raw_slash = _valid_raw_config()
+    raw_slash["mqtt"]["topic_prefix"] = "/"
+    with pytest.raises(ValidationError):
+        BridgeConfig.model_validate(raw_slash)
 
 
 def test_parse_command_payload_valid_and_invalid():
@@ -171,6 +178,7 @@ def test_parse_command_payload_valid_and_invalid():
         json.dumps({"action": "nudge", "direction": "diagonal"}).encode(),
         json.dumps({"action": "capture", "request_id": "x" * 65}).encode(),
         json.dumps({"action": "capture", "request_id": "bad/id"}).encode(),
+        json.dumps({"action": "capture", "request_id": "req-1\n"}).encode(),
         b" " * (MAX_COMMAND_PAYLOAD_BYTES + 1),
     ):
         with pytest.raises(CommandParseError):

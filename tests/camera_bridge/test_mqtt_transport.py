@@ -147,3 +147,33 @@ def test_tls_context_defaults_to_strict_verification():
     assert isinstance(ctx, ssl.SSLContext)
     assert ctx.check_hostname is True
     assert ctx.verify_mode == ssl.CERT_REQUIRED
+
+
+@pytest.mark.asyncio
+async def test_publish_errors_are_caught_without_leaking_image_or_crashing(caplog):
+    class FailingBrokerClient:
+        async def publish(self, topic: str, payload: str, *, retain: bool = False, qos: int = 1) -> None:
+            raise ConnectionError("broker dropped")
+
+    cfg = _make_config()
+    transport = MqttTransport(cfg.mqtt, on_command=None)
+    transport.attach_client(FailingBrokerClient())
+
+    still = CameraStillPayload.from_jpeg(
+        camera_id="living_room",
+        trigger="on-demand",
+        jpeg_bytes=b"\xff\xd8\xff\xe0secret-frame",
+    )
+    state = CameraStatePayload(
+        camera_id="living_room", online=False, privacy_mode=True, kill_switch=True, busy=False
+    )
+    err = CameraErrorPayload(camera_id="living_room", code="ha_error", message="boom")
+
+    with caplog.at_level(logging.WARNING, logger="camera_bridge.mqtt_transport"):
+        await transport.publish_still(still)
+        await transport.publish_state(state)
+        await transport.publish_error(err)
+
+    logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert still.image_b64 not in logs
+    assert "ConnectionError" in logs

@@ -97,13 +97,29 @@ def translate_haos_options(
     return config_dict, mqtt_password
 
 
+def fetch_supervisor_addon_options(supervisor_token: str) -> dict[str, Any]:
+    """Fetch add-on options via HAOS Supervisor API when /data/options.json is unreadable."""
+    resp = httpx.get(
+        "http://supervisor/addons/self/info",
+        headers={"Authorization": f"Bearer {supervisor_token}"},
+        timeout=5.0,
+    )
+    resp.raise_for_status()
+    return dict(((resp.json() or {}).get("data") or {}).get("options") or {})
+
+
 def write_runtime_config_from_haos(
     options_path: Path,
     out_yaml_path: Path,
 ) -> str:
-    """Read /data/options.json, write non-secret YAML, validate with BridgeConfig, return mqtt_password."""
-    options = json.loads(options_path.read_text(encoding="utf-8"))
+    """Read /data/options.json (or Supervisor API fallback), write non-secret YAML, validate, return mqtt_password."""
     sup_token = os.environ.get("SUPERVISOR_TOKEN")
+    try:
+        options = json.loads(options_path.read_text(encoding="utf-8"))
+    except (PermissionError, FileNotFoundError):
+        if not sup_token:
+            raise
+        options = fetch_supervisor_addon_options(sup_token)
     sup_mqtt = (
         discover_supervisor_mqtt_host(sup_token)
         if not str(options.get("mqtt_host") or "").strip()

@@ -37,11 +37,21 @@ async def run_bridge(config: BridgeConfig) -> None:
     engine: CameraEngine
     ambient: MotionStillConsumer
 
+    ambient_tasks: set[asyncio.Task[None]] = set()
+
     async def on_state_change(camera_id: str) -> None:
         await transport.publish_state(tracker.snapshot(camera_id))
 
+    async def _run_ambient_safe(camera_id: str, trigger_kind: str) -> None:
+        try:
+            await ambient.handle_motion_event(camera_id, trigger_kind)
+        except Exception:
+            logger.exception("Unhandled error in ambient motion handler for %s", camera_id)
+
     async def on_motion_event(camera_id: str, trigger_kind: str) -> None:
-        await ambient.handle_motion_event(camera_id, trigger_kind)
+        task = asyncio.create_task(_run_ambient_safe(camera_id, trigger_kind))
+        ambient_tasks.add(task)
+        task.add_done_callback(ambient_tasks.discard)
 
     async def on_mqtt_connected() -> None:
         for cam in config.cameras:
@@ -82,10 +92,13 @@ async def run_bridge(config: BridgeConfig) -> None:
         await stop_event.wait()
     finally:
         logger.info("Shutting down camera bridge; marking cameras offline")
-        await tracker.handle_disconnect()
         ws_task.cancel()
+        await asyncio.gather(ws_task, return_exceptions=True)
+        await tracker.handle_disconnect()
         mqtt_task.cancel()
-        await asyncio.gather(ws_task, mqtt_task, return_exceptions=True)
+        await asyncio.gather(mqtt_task, return_exceptions=True)
+        if ambient_tasks:
+            await asyncio.gather(*list(ambient_tasks), return_exceptions=True)
         await transport.drain_tasks()
         await ha_client.aclose()
 

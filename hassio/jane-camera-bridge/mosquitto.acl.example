@@ -1,0 +1,27 @@
+# Mosquitto ACL example for Jane MQTT Camera Bridge
+#
+# WARNING (HAOS Mosquitto add-on users):
+# When enabling a custom acl_file in Mosquitto, preserve full access for your
+# existing Home Assistant broker accounts (e.g., homeassistant, addons, or
+# whatever MQTT user HA Core uses) so other HA MQTT integrations keep working!
+
+user homeassistant
+topic readwrite #
+
+user addons
+topic readwrite #
+
+# Dedicated account for jane-camera-bridge (reads commands, publishes stills/state/errors)
+user camera_bridge
+topic read jane/cameras/+/cmd
+topic write jane/cameras/+/still
+topic write jane/cameras/+/state
+topic write jane/cameras/+/error
+
+# Dedicated least-privilege account for Jane (cannot touch HA topics or guardrails)
+# Optionally replace '+' with explicit camera IDs (e.g. living_room, office).
+user jane
+topic write jane/cameras/+/cmd
+topic read jane/cameras/+/still
+topic read jane/cameras/+/state
+topic read jane/cameras/+/error

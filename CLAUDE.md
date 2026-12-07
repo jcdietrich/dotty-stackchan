@@ -115,6 +115,7 @@ The old third layer — a `_ensure_emoji_prefix` fallback in `bridge.py` — onl
 - `firmware/` — StackChan firmware patches, remote config, and server-side OTA assets
 - `personas/` — swappable robot persona prompts
 - `hassio/dotty/` — Home Assistant App packaging (`config.yaml`, `Dockerfile.base`, `Dockerfile`, s6-overlay `rootfs/`, and synced `app/` mirror; maintain parity with `scripts/sync-haos.sh`)
+- `hassio/jane-camera-bridge/` — Standalone Home Assistant App and Docker bridge giving Jane bi-directional MQTT PTZ/still agency over Home Assistant Tapo cameras (zero dependency on Dotty; independent of `scripts/sync-haos.sh`)
 - `docs/` — deep technical reference (architecture, hardware, protocols, brain, latent capabilities)
 
 ## Make Targets

@@ -1,0 +1,70 @@
+name: Jane MQTT Camera Bridge
+description: Standalone Home Assistant <-> MQTT camera agency bridge giving Jane PTZ preset/nudge control, on-demand stills, and throttled motion stills over Tapo cameras (independent of Dotty)
+version: "0.1.0"
+slug: jane_camera_bridge
+url: "https://github.com/jcdietrich/dotty-stackchan"
+
+arch:
+  - aarch64
+  - amd64
+
+startup: services
+boot: auto
+init: false
+
+hassio_api: true
+homeassistant_api: true
+services:
+  - "mqtt:want"
+
+options:
+  mqtt_host: ""
+  mqtt_port: 1883
+  mqtt_username: "camera_bridge"
+  mqtt_password: ""
+  mqtt_topic_prefix: "jane/cameras"
+  mqtt_tls_enabled: false
+  mqtt_tls_verify: true
+  kill_switch_entity: "input_boolean.jane_camera_pause"
+  ambient_enabled: true
+  settle_seconds: 2.5
+  echo_suppression_seconds: 15.0
+  motion_cooldown_seconds: 120.0
+  command_min_interval_seconds: 3.0
+  cameras:
+    - camera_id: "living_room"
+      camera_entity: "camera.living_room_hd"
+      preset_select_entity: "select.living_room_move_to_preset"
+      privacy_switch_entity: "switch.living_room_privacy"
+      motion_sensor_entity: "binary_sensor.living_room_cell_motion_detection"
+      person_sensor_entity: ""
+      ptz_up_entity: "button.living_room_move_up"
+      ptz_down_entity: "button.living_room_move_down"
+      ptz_left_entity: "button.living_room_move_left"
+      ptz_right_entity: "button.living_room_move_right"
+
+schema:
+  mqtt_host: str?
+  mqtt_port: port
+  mqtt_username: str
+  mqtt_password: password?
+  mqtt_topic_prefix: str
+  mqtt_tls_enabled: bool
+  mqtt_tls_verify: bool
+  kill_switch_entity: str
+  ambient_enabled: bool
+  settle_seconds: float(0,30)
+  echo_suppression_seconds: float(0,300)
+  motion_cooldown_seconds: float(0,3600)
+  command_min_interval_seconds: float(0,300)
+  cameras:
+    - camera_id: str
+      camera_entity: str
+      preset_select_entity: str
+      privacy_switch_entity: str
+      motion_sensor_entity: str?
+      person_sensor_entity: str?
+      ptz_up_entity: str?
+      ptz_down_entity: str?
+      ptz_left_entity: str?
+      ptz_right_entity: str?

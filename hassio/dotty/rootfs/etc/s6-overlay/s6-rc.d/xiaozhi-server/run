@@ -8,7 +8,11 @@ set +a
 
 # Provision missing ASR/TTS weights here so dotty-bridge (:8081 Ingress) and
 # dotty-behaviour (:8090) are already live during first-boot downloads.
-/usr/bin/fetch_models.sh
+if [ -x /app/hassio/dotty/rootfs/usr/bin/fetch_models.sh ]; then
+    /app/hassio/dotty/rootfs/usr/bin/fetch_models.sh
+else
+    /usr/bin/fetch_models.sh
+fi
 
 cd /opt/xiaozhi-esp32-server
 echo "Starting xiaozhi-esp32-server (:8000 WS, :8003 HTTP/OTA)..."

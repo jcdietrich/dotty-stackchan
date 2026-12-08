@@ -92,12 +92,15 @@ provision_piper() {
     local name="${rest%-*}"
     local lang="${locale%%_*}"
     local base="https://huggingface.co/rhasspy/piper-voices/resolve/main/${lang}/${locale}/${name}/${quality}"
+    local release_base="${DOTTY_PIPER_RELEASE_URL:-https://github.com/jcdietrich/dotty-stackchan/releases/download/piper-voices}"
 
     if [ ! -f "$dest_dir/$onnx" ] || [ "$(wc -c < "$dest_dir/$onnx" | tr -d ' ')" -lt 1048576 ]; then
-        dl_atomic "${base}/${onnx}" "$dest_dir/$onnx" 1048576
+        dl_atomic "${base}/${onnx}" "$dest_dir/$onnx" 1048576 \
+            || dl_atomic "${release_base}/${onnx}" "$dest_dir/$onnx" 1048576
     fi
     if [ ! -f "$dest_dir/$cfg" ] || ! jq empty "$dest_dir/$cfg" >/dev/null 2>&1; then
-        dl_atomic "${base}/${cfg}" "$dest_dir/$cfg" 100
+        (dl_atomic "${base}/${cfg}" "$dest_dir/$cfg" 100 \
+            || dl_atomic "${release_base}/${cfg}" "$dest_dir/$cfg" 100)
         jq empty "$dest_dir/$cfg" >/dev/null 2>&1 || {
             rm -f "$dest_dir/$cfg"
             echo "ERROR: Invalid JSON in $dest_dir/$cfg" >&2

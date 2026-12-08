@@ -27,7 +27,7 @@ The voice path runs through a single LLM provider — `PiVoiceLLM`, selected via
 
 ```
                  StackChan hardware → configured persona
-                   │  ESP32-S3, xiaozhi firmware (built from m5stack/StackChan source)
+                   │  ESP32-S3, xiaozhi firmware (pinned BrettKinny/StackChan@dotty fork)
                    │  WiFi / WebSocket (Xiaozhi protocol)
                    ▼
                  xiaozhi-esp32-server (Docker)
@@ -200,10 +200,21 @@ For hardware specs, protocol details, model internals, latent capabilities, and 
 
 - xiaozhi-esp32-server: https://github.com/xinnan-tech/xiaozhi-esp32-server
 - xiaozhi-esp32 firmware (upstream): https://github.com/78/xiaozhi-esp32
-- StackChan (hardware + firmware patches): https://github.com/m5stack/StackChan
+- StackChan upstream (hardware + base firmware): https://github.com/m5stack/StackChan
+- Dotty firmware fork (the pinned build source): https://github.com/BrettKinny/StackChan/tree/dotty
 - Emotion protocol: https://xiaozhi.dev/en/docs/development/emotion/
 
 ## Agent skills
+
+### Physical Dotty A/V testing
+
+For black-box voice tests that play a workstation TTS prompt to the physical
+robot while recording its visible and audible response, read and follow
+`skills/dotty-av-test/SKILL.md`. The canonical harness is
+`scripts/dotty-av-test.sh` and the operator guide is
+`docs/dotty-av-tests.md`. Calibrate speaker volume with the human before
+playback, keep recordings local unless explicitly asked to share them, and
+report capture, audible playback, and robot response as separate outcomes.
 
 ### Issue tracker
 

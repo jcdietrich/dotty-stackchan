@@ -137,6 +137,31 @@ def test_supervisor_lan_ip_fallback_and_quiet_narrative_defaults(tmp_path, monke
     assert cfg["selected_module"]["ASR"] == "WhisperLocal"
     assert cfg["selected_module"]["TTS"] == "OpenaiCompatTTS"
     assert cfg["server"]["websocket"] == "ws://192.168.1.42:8000/xiaozhi/v1/"
+    assert cfg["LLM"]["OpenAICompat"]["url"] == "http://192.168.1.42:11434/v1"
+    assert cfg["LLM"]["OpenAICompat"]["model"] == "dotty"
+
+
+def test_llm_api_key_forwards_to_narrative_and_openai_compat(tmp_path):
+    mod = _load_mod()
+    opts = tmp_path / "options.json"
+    opts.write_text(
+        json.dumps(
+            {
+                "host_ip": "192.168.86.29",
+                "llm_api_key": "sweetheart-secret",
+                "narrative_llm_url": "http://192.168.86.29:11434/v1/narrative",
+            }
+        ),
+        encoding="utf-8",
+    )
+    env_path, cfg_path = mod.convert_options(opts, tmp_path / "data", tmp_path / "share")
+    env = _parse_env(env_path)
+    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+
+    assert env["NARRATIVE_API_KEY"] == "sweetheart-secret"
+    assert cfg["LLM"]["OpenAICompat"]["url"] == "http://192.168.86.29:11434/v1"
+    assert cfg["LLM"]["OpenAICompat"]["api_key"] == "sweetheart-secret"
+    assert cfg["LLM"]["OpenAICompat"]["model"] == "dotty"
 
 
 def test_share_override_safe_yaml_and_shell_quoting(tmp_path):

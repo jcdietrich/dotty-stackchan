@@ -85,6 +85,7 @@ async def lifespan(app: FastAPI):
     narrative = NarrativeLLMClient(
         config.NARRATIVE_LLM_URL,
         config.NARRATIVE_MODEL,
+        api_key=config.NARRATIVE_API_KEY,
         timeout_s=config.NARRATIVE_TIMEOUT_SEC,
     )
     vlm = VLMClient(

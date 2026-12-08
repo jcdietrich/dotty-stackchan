@@ -281,9 +281,9 @@ def convert_options(
     tts_openai_voice = str(options.get("tts_openai_voice") or "fable").strip()
     tts_openai_model = str(options.get("tts_openai_model") or "tts-1-hd").strip()
 
-    llm_url = str(options.get("llm_url") or "http://192.168.86.199:11434/v1").strip()
+    llm_url = str(options.get("llm_url") or f"http://{host_ip}:11434/v1").strip()
     llm_api_key = str(options.get("llm_api_key") or "").strip()
-    llm_model = str(options.get("llm_model") or "sweetheart-core:latest").strip()
+    llm_model = str(options.get("llm_model") or "dotty").strip()
     persona = str(options.get("persona") or "dotty_voice.md").strip()
 
     narrative_llm_url = str(options.get("narrative_llm_url") or "").strip()
@@ -345,6 +345,8 @@ def convert_options(
         "DREAMER_ENABLED": "1" if has_narrative else "0",
         "DANCE_REFLECTOR_ENABLED": "1" if has_narrative else "0",
     }
+    if llm_api_key:
+        env_map["NARRATIVE_API_KEY"] = llm_api_key
     if openrouter_api_key:
         env_map["OPENROUTER_API_KEY"] = openrouter_api_key
     if vision_api_key:

@@ -60,6 +60,7 @@ NARRATIVE_LLM_URL: str = os.environ.get(
     "NARRATIVE_LLM_URL", "http://127.0.0.1:8080/v1"
 )
 NARRATIVE_MODEL: str = os.environ.get("NARRATIVE_MODEL", "qwen3.6:27b-think")
+NARRATIVE_API_KEY: str = os.environ.get("NARRATIVE_API_KEY", "")
 NARRATIVE_TIMEOUT_SEC: float = _env_float("NARRATIVE_TIMEOUT_SEC", 90.0)
 
 # Filesystem roots — bind-mounted under /var/lib/dotty-behaviour/ in

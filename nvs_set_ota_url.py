@@ -35,6 +35,11 @@ TYPE_NAMES = {
 }
 
 
+STATE_ERASED = 0x00
+STATE_WRITTEN = 0x02
+STATE_EMPTY = 0x03
+
+
 def entry_state(bitmap, idx):
     """Return 2-bit entry state from 32-byte bitmap."""
     byte_idx = idx // 4
@@ -42,6 +47,13 @@ def entry_state(bitmap, idx):
     if byte_idx >= len(bitmap):
         return 0
     return (bitmap[byte_idx] >> bit_pos) & 0x03
+
+
+def set_entry_state(data, page_offset, idx, state):
+    """Set 2-bit entry state in the 32-byte bitmap of a page."""
+    byte_off = page_offset + 32 + (idx // 4)
+    bit_pos = (idx % 4) * 2
+    data[byte_off] = (data[byte_off] & ~(0x03 << bit_pos)) | ((state & 0x03) << bit_pos)
 
 
 def dump_binary(data):
@@ -76,8 +88,8 @@ def dump_binary(data):
         entry_idx = 0
         while entry_idx < MAX_ENTRIES:
             state_val = entry_state(bitmap, entry_idx)
-            if state_val != 0x01:  # not Written
-                if state_val == 0x00:
+            if state_val != STATE_WRITTEN:  # not Written
+                if state_val == STATE_ERASED:
                     pass  # Erased — skip silently
                 entry_idx += 1
                 continue
@@ -101,10 +113,9 @@ def dump_binary(data):
                 dcrc = struct.unpack('<I', data[eo + 28:eo + 32])[0]
                 # Read string data from subsequent entries
                 if span > 1:
-                    data_start = (entry_idx + 1) * ENTRY_SIZE
+                    data_start = offset + FIRST_ENTRY_OFFSET + (entry_idx + 1) * ENTRY_SIZE
                     data_end = data_start + (span - 1) * ENTRY_SIZE
-                    raw = bytes(data[FIRST_ENTRY_OFFSET + data_start:
-                                     FIRST_ENTRY_OFFSET + data_end])
+                    raw = bytes(data[data_start:data_end])
                     val = raw[:dl].rstrip(b'\x00').decode('utf-8', errors='replace')
                 else:
                     val = ""
@@ -143,7 +154,7 @@ def modify_ota_url(binary, new_url):
             bitmap = bytes(page_data[32:64])
             entry_idx = 0
             while entry_idx < MAX_ENTRIES:
-                if entry_state(bitmap, entry_idx) == 0x01:
+                if entry_state(bitmap, entry_idx) == STATE_WRITTEN:
                     eo = offset + FIRST_ENTRY_OFFSET + entry_idx * ENTRY_SIZE
                     ns = data[eo]
                     etype = data[eo + 1]
@@ -170,7 +181,7 @@ def modify_ota_url(binary, new_url):
             bitmap = bytes(page_data[32:64])
             entry_idx = 0
             while entry_idx < MAX_ENTRIES:
-                if entry_state(bitmap, entry_idx) != 0x01:
+                if entry_state(bitmap, entry_idx) != STATE_WRITTEN:
                     entry_idx += 1
                     continue
                 eo = offset + FIRST_ENTRY_OFFSET + entry_idx * ENTRY_SIZE
@@ -194,9 +205,9 @@ def modify_ota_url(binary, new_url):
                     # 1. Update data length in entry header
                     struct.pack_into('<H', data, eo + 24, new_data_len)
 
-                    # 2. Write new string data (null-padded)
+                    # 2. Write new string data (0xFF-padded per ESP-IDF NVS V2)
                     data_off = offset + FIRST_ENTRY_OFFSET + (entry_idx + 1) * ENTRY_SIZE
-                    padded = new_value_bytes + b'\x00' * (max_data - new_data_len)
+                    padded = new_value_bytes + b'\xff' * (max_data - new_data_len)
                     data[data_off:data_off + max_data] = padded
 
                     # 3. Recalculate data CRC (including null terminator)
@@ -221,7 +232,67 @@ def modify_ota_url(binary, new_url):
         offset += PAGE_SIZE
 
     if not modified:
-        print("Error: 'ota_url' key not found in 'wifi' namespace")
+        # Insert new wifi/ota_url entry into the ACTIVE page's empty slots
+        new_value_bytes = new_url.encode('utf-8') + b'\x00'
+        new_data_len = len(new_value_bytes)
+        data_slots = (new_data_len + ENTRY_SIZE - 1) // ENTRY_SIZE
+        entry_span = 1 + data_slots
+
+        offset = 0
+        while offset < len(data):
+            state = struct.unpack('<I', data[offset:offset + 4])[0]
+            if state == PAGE_ACTIVE:
+                bitmap = bytes(data[offset + 32:offset + 64])
+                # Find first contiguous run of `entry_span` EMPTY slots
+                run_start = None
+                run_len = 0
+                for idx in range(MAX_ENTRIES):
+                    if entry_state(bitmap, idx) == STATE_EMPTY:
+                        if run_start is None:
+                            run_start = idx
+                        run_len += 1
+                        if run_len == entry_span:
+                            break
+                    else:
+                        run_start = None
+                        run_len = 0
+                if run_start is not None and run_len == entry_span:
+                    eo = offset + FIRST_ENTRY_OFFSET + run_start * ENTRY_SIZE
+                    data_off = eo + ENTRY_SIZE
+                    max_data = data_slots * ENTRY_SIZE
+
+                    # Build 32-byte entry header (ESP-IDF NVS V2)
+                    hdr = bytearray(32)
+                    hdr[0] = ns_id_wifi
+                    hdr[1] = TYPE_SZ
+                    hdr[2] = entry_span
+                    hdr[3] = 0xFF
+                    key_bytes = b"ota_url"
+                    hdr[8:8 + len(key_bytes)] = key_bytes
+                    struct.pack_into('<H', hdr, 24, new_data_len)
+                    hdr[26:28] = b'\xff\xff'
+                    new_data_crc = zlib.crc32(new_value_bytes, 0xFFFFFFFF) & 0xFFFFFFFF
+                    struct.pack_into('<I', hdr, 28, new_data_crc)
+                    crc_buf = bytes(hdr[0:4]) + bytes(hdr[8:32])
+                    new_entry_crc = zlib.crc32(crc_buf, 0xFFFFFFFF) & 0xFFFFFFFF
+                    struct.pack_into('<I', hdr, 4, new_entry_crc)
+
+                    data[eo:eo + 32] = hdr
+                    data[data_off:data_off + max_data] = (
+                        new_value_bytes + b'\xff' * (max_data - new_data_len)
+                    )
+                    for idx in range(run_start, run_start + entry_span):
+                        set_entry_state(data, offset, idx, STATE_WRITTEN)
+
+                    print(f"Inserted ota_url: '{new_url}' "
+                          f"(len={new_data_len} bytes, span={entry_span}, "
+                          f"slot={run_start}, page=0x{offset:x})")
+                    modified = True
+                    break
+            offset += PAGE_SIZE
+
+    if not modified:
+        print("Error: could not update or insert 'ota_url' in 'wifi' namespace (no space in ACTIVE page)")
         return None
 
     return bytes(data)

@@ -1036,7 +1036,7 @@ async def resume_vad_detection(conn: "ConnectionHandler"):
     conn.just_woken_up = False
 
 
-async def startToChat(conn: "ConnectionHandler", text):
+async def startToChat(conn: "ConnectionHandler", text, injected: bool = False):
     speaker_name = None
     _language_tag = None
     actual_text = text

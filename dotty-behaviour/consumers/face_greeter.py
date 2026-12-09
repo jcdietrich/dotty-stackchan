@@ -125,6 +125,9 @@ class FaceGreeter:
         last_greet = dev_state.get("last_face_greet_t", 0.0)
         if now - last_greet < self._bare_min_interval_sec:
             return
+        last_lost = dev_state.get("last_face_lost_t", 0.0)
+        if last_lost > 0.0 and (now - last_lost) < self._bare_min_interval_sec:
+            return
         dev_state["last_face_greet_t"] = now
 
         if not self._bare_greet_text:

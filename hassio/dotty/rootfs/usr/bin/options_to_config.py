@@ -153,6 +153,7 @@ def _build_xiaozhi_config(
         },
         "log": {"log_level": "INFO"},
         "delete_audio": True,
+        "end_prompt": {"enable": False},
         "selected_module": {
             "VAD": "SileroVAD",
             "ASR": asr_module,

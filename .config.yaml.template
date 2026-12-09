@@ -11,6 +11,9 @@ log:
 
 delete_audio: true
 
+end_prompt:
+  enable: false
+
 selected_module:
   VAD: SileroVAD
   ASR: <ASR_MODULE>       # WhisperLocal (CUDA) / FunASR (CPU fallback) / SenseVoiceOnnx (int8, no-torch)

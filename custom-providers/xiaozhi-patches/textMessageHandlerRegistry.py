@@ -18,6 +18,14 @@ from typing import Any, Dict, Optional
 # wherever the returned Task isn't kept by the caller.
 _BACKGROUND_TASKS: set = set()
 
+# Per-device wall-clock timestamps for ambient face-wake gating across WS
+# reconnects (firmware WakeWordInvoke("face") sends listen/detect text="face").
+_LAST_FACE_GREET_TS: Dict[str, float] = {}
+_LAST_FACE_LOST_TS: Dict[str, float] = {}
+_FACE_WAKE_COOLDOWN_SEC: float = float(
+    os.environ.get("FACE_GREET_MIN_INTERVAL_SEC", "7200")
+)
+
 
 def _spawn(coro, *, name: str | None = None):
     t = asyncio.create_task(coro, name=name)
@@ -123,6 +131,8 @@ class EventTextMessageHandler(TextMessageHandler):
         # FaceRecognizer scaffold; that scaffold + emission were removed
         # in fw-v1.3.2 (firmware `ea3f04b`), so the bridge no longer
         # needs the dual-event handling.
+        elif event_name == "face_lost":
+            _LAST_FACE_LOST_TS[device_id] = time.time()
         elif event_name == "face_detected":
             try:
                 # Talk-active gate: subsequent face_detected events while
@@ -206,6 +216,57 @@ class EventTextMessageHandler(TextMessageHandler):
         # _spawn(asyncio.to_thread(_post), name="perception_event_post")
 
 
+class _DottyListenTextMessageHandler(ListenTextMessageHandler):
+    """Gate ambient wake-word detect frames (`face`, `head_pet_hold`).
+
+    Firmware `WakeWordInvoke("face")` opens the mic (via the follow-up
+    `listen:start` frame) AND emits `listen:detect` with `text="face"`.
+    Upstream `ListenTextMessageHandler` feeds that literal text to the LLM.
+    Suppress it within the 2-hour face-absence cooldown (mic still opens
+    silently), and rewrite `"face"` -> `"Hi!"` when a greeting IS due.
+    """
+
+    async def handle(self, conn, msg_json: Dict[str, Any]) -> None:
+        if msg_json.get("state") == "detect":
+            text = (msg_json.get("text") or "").strip().lower()
+            device_id = "unknown"
+            try:
+                device_id = conn.headers.get("device-id", "unknown")
+            except Exception:
+                pass
+
+            if text == "head_pet_hold":
+                conn.logger.bind(tag=TAG).info(
+                    "head_pet_hold detect: mic-only (skipping LLM turn)"
+                )
+                return
+
+            if text == "face":
+                now = time.time()
+                last_greet = _LAST_FACE_GREET_TS.get(device_id, 0.0)
+                last_lost = _LAST_FACE_LOST_TS.get(device_id, 0.0)
+                if (now - last_greet) < _FACE_WAKE_COOLDOWN_SEC or (
+                    last_lost > 0.0 and (now - last_lost) < _FACE_WAKE_COOLDOWN_SEC
+                ):
+                    conn.logger.bind(tag=TAG).info(
+                        f"face detect suppressed (cooldown={int(_FACE_WAKE_COOLDOWN_SEC)}s); mic-only"
+                    )
+                    return
+                _LAST_FACE_GREET_TS[device_id] = now
+                greet_text = os.environ.get("FACE_GREET_TEXT", "Hi!").strip()
+                if not greet_text:
+                    conn.logger.bind(tag=TAG).info(
+                        "face detect: FACE_GREET_TEXT empty; mic-only"
+                    )
+                    return
+                conn.logger.bind(tag=TAG).info(
+                    f"face detect: first sight in >= {int(_FACE_WAKE_COOLDOWN_SEC)}s -> greeting ({greet_text!r})"
+                )
+                msg_json = {**msg_json, "text": greet_text}
+
+        await super().handle(conn, msg_json)
+
+
 class _CountingAbortTextMessageHandler(AbortTextMessageHandler):
     """Device abort frame — same handling, but an abort that cuts off a reply
     counts toward the barge-in storm that ends the session (#105)."""
@@ -229,7 +290,7 @@ class TextMessageHandlerRegistry:
         handlers = [
             HelloTextMessageHandler(),
             _CountingAbortTextMessageHandler(),  # Dotty: counts barge-ins (#105)
-            ListenTextMessageHandler(),
+            _DottyListenTextMessageHandler(),    # Dotty: 2h face-wake gate
             IotTextMessageHandler(),
             McpTextMessageHandler(),
             ServerTextMessageHandler(),

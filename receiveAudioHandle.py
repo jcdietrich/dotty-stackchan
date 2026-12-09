@@ -1323,14 +1323,19 @@ async def no_voice_close_connect(conn: "ConnectionHandler", have_voice):
         ):
             conn.close_after_chat = True
             conn.client_abort = False
-            end_prompt = conn.config.get("end_prompt", {})
-            if end_prompt and end_prompt.get("enable", True) is False:
-                conn.logger.bind(tag=TAG).info("结束对话，无需发送结束提示语")
+            end_prompt = conn.config.get("end_prompt") or {}
+            prompt = (end_prompt.get("prompt") or "").strip()
+            # Upstream xiaozhi's base config.yaml enables a Chinese farewell
+            # prompt ("时间过得真快...") by default. Unless a user explicitly
+            # enables end_prompt with a custom non-default prompt, close idle
+            # sessions silently instead of injecting a dramatic sign-off turn.
+            is_upstream_default = "时间过得真快" in prompt
+            if not end_prompt.get("enable", False) or not prompt or is_upstream_default:
+                conn.logger.bind(tag=TAG).info(
+                    "Closing idle session silently (end_prompt disabled or upstream default)"
+                )
                 await conn.close()
                 return
-            prompt = end_prompt.get("prompt")
-            if not prompt:
-                prompt = "Time flies when we're having fun! Let's chat again next time!"
             await startToChat(conn, prompt, injected=True)
 
 

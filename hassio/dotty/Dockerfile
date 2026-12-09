@@ -29,7 +29,9 @@ RUN rm -rf /opt/xiaozhi-esp32-server/core/providers/llm/openai_compat \
     && ln -sfn /app/custom-providers/openai_compat_tts/openai_compat_tts.py /opt/xiaozhi-esp32-server/core/providers/tts/openai_compat_tts.py \
     && ln -sfn /app/custom-providers/asr/fun_local.py /opt/xiaozhi-esp32-server/core/providers/asr/fun_local.py \
     && ln -sfn /app/custom-providers/asr/whisper_local.py /opt/xiaozhi-esp32-server/core/providers/asr/whisper_local.py \
+    && ln -sfn /app/custom-providers/asr/sensevoice_onnx.py /opt/xiaozhi-esp32-server/core/providers/asr/sensevoice_onnx.py \
     && ln -sfn /app/custom-providers/textUtils.py /opt/xiaozhi-esp32-server/core/utils/textUtils.py \
+    && ln -sfn /app/custom-providers/xiaozhi-patches/device_command.py /opt/xiaozhi-esp32-server/core/utils/device_command.py \
     && ln -sfn /app/custom-providers/xiaozhi-patches/receiveAudioHandle.py /opt/xiaozhi-esp32-server/core/handle/receiveAudioHandle.py \
     && ln -sfn /app/custom-providers/xiaozhi-patches/connection.py /opt/xiaozhi-esp32-server/core/connection.py \
     && ln -sfn /app/custom-providers/xiaozhi-patches/portal_bridge.py /opt/xiaozhi-esp32-server/core/portal_bridge.py \

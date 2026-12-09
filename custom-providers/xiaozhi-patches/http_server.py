@@ -11,7 +11,25 @@ from core.portal_bridge import record_device_state as _dotty_record_device_state
 # DOTTY-PATCH: DeviceCommand seam — monotonic MCP request ids + the
 # envelope + per-conn serialized sends live in one module shared with
 # receiveAudioHandle.py (mounted at core/utils/device_command.py).
-from core.utils import device_command as _dotty_device_command
+try:
+    from core.utils import device_command as _dotty_device_command
+except ImportError:
+    # Live-synced HAOS App containers built before device_command.py was added
+    # lack the core/utils/device_command.py symlink. Load the sibling file from
+    # /app/custom-providers/xiaozhi-patches/ and register it under core.utils so
+    # textMessageHandlerRegistry and whisper_local can import it normally.
+    import importlib.util as _importlib_util
+    import os as _os
+    import sys as _sys
+
+    _dc_path = _os.path.join(_os.path.dirname(_os.path.realpath(__file__)), "device_command.py")
+    _dc_spec = _importlib_util.spec_from_file_location("core.utils.device_command", _dc_path)
+    _dotty_device_command = _importlib_util.module_from_spec(_dc_spec)
+    _sys.modules["core.utils.device_command"] = _dotty_device_command
+    _dc_spec.loader.exec_module(_dotty_device_command)
+    import core.utils as _core_utils
+
+    setattr(_core_utils, "device_command", _dotty_device_command)
 
 TAG = __name__
 

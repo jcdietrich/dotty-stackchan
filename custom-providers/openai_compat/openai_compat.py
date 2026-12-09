@@ -9,6 +9,7 @@ Config lives in .config.yaml under LLM.OpenAICompat — see the repo's
 
 import json
 import os
+import re
 import threading
 import time
 import urllib.request
@@ -90,6 +91,42 @@ def _report_to_dashboard(path: str, payload: dict) -> None:
     threading.Thread(
         target=_post, name="dotty-dashboard-report", daemon=True,
     ).start()
+
+
+_META_LINE_RE = re.compile(
+    r"^\s*(?:[-*•]\s+[A-Za-z_][A-Za-z0-9_ -]{0,30}:\s*.*|(?:TELEMETRY|SUBJECT)://.*)$",
+    re.IGNORECASE,
+)
+_INLINE_META_RE = re.compile(r"\b(?:TELEMETRY|SUBJECT)://\S*", re.IGNORECASE)
+
+
+def _scrub_metadata_stream(chunks):
+    """Strip structured metadata lines (`- entity: ...`, `TELEMETRY://...`,
+    `SUBJECT://...`) before they reach TTS while keeping line-by-line streaming."""
+    buf = ""
+    emitted_any = False
+
+    def _clean_line(line: str) -> str:
+        if _META_LINE_RE.match(line):
+            return ""
+        cleaned = _INLINE_META_RE.sub("", line)
+        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+        return cleaned
+
+    for chunk in chunks:
+        if not chunk:
+            continue
+        buf += chunk
+        while "\n" in buf:
+            line, buf = buf.split("\n", 1)
+            cleaned = _clean_line(line)
+            if cleaned:
+                yield (" " + cleaned) if emitted_any else cleaned
+                emitted_any = True
+    if buf:
+        cleaned = _clean_line(buf)
+        if cleaned:
+            yield (" " + cleaned) if emitted_any else cleaned
 
 
 def _last_user_text(dialogue) -> str:
@@ -244,10 +281,10 @@ class LLMProvider(LLMProviderBase):
     # ------------------------------------------------------------------
 
     def _response_stream(self, messages):
-        """The model stream with the leading-face contract applied (#168):
-        exactly one supported face at the head of the first chunk, near-miss
-        emoji mapped onto the supported set (shared textUtils guard)."""
-        return enforce_face_stream(self._raw_stream(messages))
+        """The model stream with metadata scrubbed and the leading-face
+        contract applied (#168): exactly one supported face at the head of
+        the first chunk, near-miss emoji mapped onto the supported set."""
+        return enforce_face_stream(_scrub_metadata_stream(self._raw_stream(messages)))
 
     def _raw_stream(self, messages):
         """POST to /v1/chat/completions with stream=true, yield chunks."""

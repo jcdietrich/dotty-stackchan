@@ -9,7 +9,11 @@ Config lives in .config.yaml under LLM.OpenAICompat — see the repo's
 
 import json
 import os
+import threading
+import time
+import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 
@@ -46,6 +50,62 @@ def _read_kid_mode() -> bool:
     except OSError:
         pass
     return os.environ.get("DOTTY_KID_MODE", "true").lower() in ("1", "true", "yes")
+
+
+_DASHBOARD_PORT = 8081
+
+
+def _dashboard_url() -> str:
+    """Base URL of the bridge dashboard, or "" when it can't be worked out."""
+    explicit = os.environ.get("DOTTY_DASHBOARD_URL", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    sibling = os.environ.get("BRIDGE_URL") or os.environ.get("VISION_BRIDGE_URL", "")
+    parsed = urlparse(sibling)
+    if not parsed.hostname:
+        return ""
+    return f"{parsed.scheme or 'http'}://{parsed.hostname}:{_DASHBOARD_PORT}"
+
+
+def _report_to_dashboard(path: str, payload: dict) -> None:
+    """Fire-and-forget POST to the bridge dashboard (same contract as PiVoiceLLM)."""
+    base = _dashboard_url()
+    if not base:
+        return
+    headers = {"Content-Type": "application/json"}
+    token = os.environ.get("DOTTY_ADMIN_TOKEN", "").strip()
+    if token:
+        headers["X-Admin-Token"] = token
+    body = json.dumps(payload).encode("utf-8")
+
+    def _post() -> None:
+        try:
+            req = urllib.request.Request(
+                base + path, data=body, headers=headers, method="POST",
+            )
+            urllib.request.urlopen(req, timeout=2).close()
+        except Exception as exc:
+            logger.bind(tag=TAG).debug(f"OpenAICompat dashboard report to {path} failed: {exc}")
+
+    threading.Thread(
+        target=_post, name="dotty-dashboard-report", daemon=True,
+    ).start()
+
+
+def _last_user_text(dialogue) -> str:
+    for msg in reversed(dialogue or ()):
+        if msg.get("role") == "user":
+            content = msg.get("content")
+            if isinstance(content, str):
+                return content.strip()
+            if isinstance(content, list):
+                parts = [
+                    p.get("text", "")
+                    for p in content
+                    if isinstance(p, dict) and p.get("type") == "text"
+                ]
+                return " ".join(p for p in parts if p).strip()
+    return ""
 
 
 def _load_persona(path):
@@ -299,8 +359,25 @@ class LLMProvider(LLMProviderBase):
         """
         kid_mode = _read_kid_mode()
         messages = self._build_messages(dialogue, kid_mode)
-        yield from filter_tts_stream(
-            self._response_stream(messages),
-            kid_mode,
-            on_hit=self._on_filter_hit,
-        )
+        user_text = _last_user_text(dialogue)
+        started = time.monotonic()
+        spoken: list[str] = []
+        error_msg: str | None = None
+        try:
+            for chunk in filter_tts_stream(
+                self._response_stream(messages),
+                kid_mode,
+                on_hit=self._on_filter_hit,
+            ):
+                spoken.append(chunk)
+                yield chunk
+        except Exception as exc:
+            error_msg = str(exc)
+            raise
+        finally:
+            _report_to_dashboard("/api/voice/turn", {
+                "request_text": user_text,
+                "response_text": "".join(spoken),
+                "latency_ms": int((time.monotonic() - started) * 1000),
+                "error": error_msg,
+            })

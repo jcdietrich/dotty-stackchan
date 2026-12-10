@@ -155,6 +155,46 @@ def test_non_sleep_transition_cancels_pending_dreams() -> None:
     asyncio.run(go())
 
 
+def test_redundant_sleep_reemit_preserves_pending_dreams() -> None:
+    async def go() -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            state = PerceptionState()
+            narrative = _FakeNarrative()
+            # 1 dream at 50% of 0.4s -> 0.2s
+            consumer = _consumer(state, narrative, tdp, count=1, window=0.4)
+            task = asyncio.create_task(consumer.run())
+            try:
+                await let_consumer_settle()
+                state.broadcast(
+                    PerceptionEvent(
+                        device_id="dev-1",
+                        name="state_changed",
+                        data={"state": "sleep"},
+                        ts=0.0,
+                    )
+                )
+                # Re-emit sleep every 0.08s; if timers reset, the 0.2s dream
+                # would never fire within 0.35s.
+                for i in range(3):
+                    await asyncio.sleep(0.08)
+                    state.broadcast(
+                        PerceptionEvent(
+                            device_id="dev-1",
+                            name="state_changed",
+                            data={"state": "sleep"},
+                            ts=0.08 * (i + 1),
+                        )
+                    )
+                await asyncio.sleep(0.15)
+                assert len(narrative.calls) == 1
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(go())
+
+
 def test_dream_with_no_llm_response_is_skipped() -> None:
     async def go() -> None:
         with tempfile.TemporaryDirectory() as td:

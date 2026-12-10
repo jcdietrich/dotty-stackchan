@@ -167,7 +167,11 @@ class SleepDreamer:
                     (event.data.get("state") or "").strip().lower()
                 )
                 if new_state == "sleep":
-                    self._schedule(device_id)
+                    # Ignore redundant sleep re-emits (e.g. firmware WS
+                    # reconnects during sleep) so pending dream timers aren't
+                    # cancelled and restarted from 0 every couple of minutes.
+                    if device_id not in self._pending:
+                        self._schedule(device_id)
                 else:
                     # Any non-sleep transition cancels pending dreams.
                     # Next transition back to sleep schedules a fresh batch.

@@ -24,8 +24,10 @@ from consumers import (
     SceneSynthesisLoop,
     SecurityCycle,
     SleepDreamer,
+    SleepScheduler,
     SoundTurner,
     WakeWordTurner,
+    parse_sleep_windows,
 )
 from dispatch import (
     AudioCaptionClient,
@@ -216,6 +218,27 @@ async def lifespan(app: FastAPI):
         )
     else:
         log.info("sleep dreamer disabled by DREAMER_ENABLED=0")
+
+    if config.SLEEP_SCHEDULE_ENABLED:
+        sleep_windows = parse_sleep_windows(config.SLEEP_SCHEDULE_WINDOWS)
+        if sleep_windows:
+            consumers.append(
+                SleepScheduler(
+                    state,
+                    xiaozhi,
+                    windows=sleep_windows,
+                    tz=config.LOCAL_TZ,
+                    wake_idle_sec=config.SLEEP_SCHEDULE_WAKE_IDLE_SEC,
+                    tick_sec=config.SLEEP_SCHEDULE_TICK_SEC,
+                )
+            )
+        else:
+            log.info(
+                "sleep scheduler disabled (no valid windows in SLEEP_SCHEDULE_WINDOWS=%r)",
+                config.SLEEP_SCHEDULE_WINDOWS,
+            )
+    else:
+        log.info("sleep scheduler disabled by SLEEP_SCHEDULE_ENABLED=0")
 
     if config.DANCE_REFLECTOR_ENABLED:
         consumers.append(

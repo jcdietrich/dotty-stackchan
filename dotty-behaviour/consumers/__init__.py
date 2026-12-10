@@ -25,6 +25,7 @@ from .purr_player import PurrPlayer
 from .scene_synthesis import SceneSynthesisLoop
 from .security_cycle import SecurityCycle
 from .sleep_dreamer import SleepDreamer
+from .sleep_scheduler import SleepScheduler, parse_sleep_windows
 from .sound_turner import SoundTurner
 from .wake_word_turner import WakeWordTurner
 
@@ -38,6 +39,8 @@ __all__ = [
     "SceneSynthesisLoop",
     "SecurityCycle",
     "SleepDreamer",
+    "SleepScheduler",
     "SoundTurner",
     "WakeWordTurner",
+    "parse_sleep_windows",
 ]

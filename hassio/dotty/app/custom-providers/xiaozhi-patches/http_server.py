@@ -7,6 +7,29 @@ from core.api.vision_handler import VisionHandler
 # and consumed by the /xiaozhi/admin/inject-text route below. Lets the
 # Dotty admin dashboard fire `startToChat` against an active device WS.
 from core.portal_bridge import active_connections as _dotty_active_connections
+from core.portal_bridge import record_device_state as _dotty_record_device_state
+# DOTTY-PATCH: DeviceCommand seam — monotonic MCP request ids + the
+# envelope + per-conn serialized sends live in one module shared with
+# receiveAudioHandle.py (mounted at core/utils/device_command.py).
+try:
+    from core.utils import device_command as _dotty_device_command
+except ImportError:
+    # Live-synced HAOS App containers built before device_command.py was added
+    # lack the core/utils/device_command.py symlink. Load the sibling file from
+    # /app/custom-providers/xiaozhi-patches/ and register it under core.utils so
+    # textMessageHandlerRegistry and whisper_local can import it normally.
+    import importlib.util as _importlib_util
+    import os as _os
+    import sys as _sys
+
+    _dc_path = _os.path.join(_os.path.dirname(_os.path.realpath(__file__)), "device_command.py")
+    _dc_spec = _importlib_util.spec_from_file_location("core.utils.device_command", _dc_path)
+    _dotty_device_command = _importlib_util.module_from_spec(_dc_spec)
+    _sys.modules["core.utils.device_command"] = _dotty_device_command
+    _dc_spec.loader.exec_module(_dotty_device_command)
+    import core.utils as _core_utils
+
+    setattr(_core_utils, "device_command", _dotty_device_command)
 
 TAG = __name__
 
@@ -32,7 +55,10 @@ def _spawn(coro, *, name: str | None = None):
 # Override with DOTTY_PLAY_ASSET_ROOTS (os.pathsep-separated absolute paths).
 import os as _os_mod
 
-_ASSET_OK_EXT = {".opus", ".ogg", ".wav", ".mp3"}
+# MIDI is rendered server-side (fluidsynth, as dance mode does); the firmware
+# only ever receives Opus frames, so it needs no MIDI support of its own.
+_MIDI_EXT = {".mid", ".midi"}
+_ASSET_OK_EXT = {".opus", ".ogg", ".wav", ".mp3"} | _MIDI_EXT
 _DEFAULT_ASSET_ROOTS = (
     "/opt/xiaozhi-esp32-server/config/assets",
     "/var/lib/dotty-behaviour/assets",
@@ -57,6 +83,45 @@ def _resolve_play_asset(asset: str) -> "str | None":
         if real == root or real.startswith(root + _os_mod.sep):
             return real
     return None
+
+
+# DOTTY-PATCH: play-asset `after_turn`. play_song runs as a pi tool call in
+# the middle of a voice turn, while that turn's reply is still to be spoken.
+# Streaming the song straight away loses it: the turn's own TTS ends with a
+# `tts stop`, the firmware leaves its speaking state and drops every song
+# frame after that. With after_turn the route accepts the request and the
+# song waits for the turn to finish speaking. A barge-in, a dropped
+# connection or a turn that never ends drops the song instead.
+_AFTER_TURN_POLL_S = 0.1
+_AFTER_TURN_MAX_WAIT_S = 120.0
+# The speaking flag clears just before the `tts stop` frame goes out; start
+# after it, or the stop would land on the song's first frames.
+_AFTER_TURN_GRACE_S = 0.5
+
+
+def _conn_interrupted(conn) -> bool:
+    return bool(getattr(conn, "client_abort", False)) or bool(
+        getattr(conn, "is_exiting", False)
+    )
+
+
+async def _wait_for_turn_end(conn) -> bool:
+    """Wait until `conn` has finished speaking its turn. True means play now;
+    False means drop the asset (barge-in, connection closing, a new turn
+    already speaking, or the wait timed out)."""
+    polls = int(_AFTER_TURN_MAX_WAIT_S / _AFTER_TURN_POLL_S)
+    for _ in range(polls):
+        if _conn_interrupted(conn):
+            return False
+        if not getattr(conn, "client_is_speaking", False):
+            break
+        await asyncio.sleep(_AFTER_TURN_POLL_S)
+    else:
+        return False
+    await asyncio.sleep(_AFTER_TURN_GRACE_S)
+    return not (
+        _conn_interrupted(conn) or getattr(conn, "client_is_speaking", False)
+    )
 
 
 # DOTTY-PATCH: admin-route authentication. The /xiaozhi/admin/* surface is
@@ -88,6 +153,53 @@ async def _dotty_admin_auth_middleware(request, handler):
     return await handler(request)
 
 
+# DOTTY-PATCH: shared conn resolution for every admin route. Named device
+# first, else the first available connection; (None, 503-response) when no
+# device is connected. Was copy-pasted into all eight handlers.
+def _dotty_resolve_conn(device_id: str):
+    if device_id:
+        conn = _dotty_active_connections.get(device_id)
+    else:
+        conn = next(iter(_dotty_active_connections.values()), None)
+    if conn is None:
+        return None, web.json_response(
+            {"error": "no device connected",
+             "known": list(_dotty_active_connections)},
+            status=503,
+        )
+    return conn, None
+
+
+def _dotty_conn_device_id(conn, fallback: str = "") -> str:
+    return (getattr(conn, "headers", {}) or {}).get("device-id", "") or fallback
+
+
+# States whose admin transition also ends the listening session by default.
+# Not sleep: a sleeping robot never reconnects, so the dashboard could not wake
+# it; the firmware privacy gate already stops voice (2026-10-23 A/V run).
+_END_SESSION_STATES = ("idle",)
+
+
+async def _dotty_set_state_then_maybe_end(conn, state: str, end_session: bool) -> None:
+    """Send set_state, then (optionally) close the listening session.
+
+    One task, so the WebSocket close can never overtake the MCP frame; the
+    grace period lets the firmware apply it and echo state_changed first.
+    """
+    await _dotty_device_command.call_tool(
+        conn, "self.robot.set_state", {"state": state},
+    )
+    if end_session:
+        # The firmware's state_changed echo may not arrive before the socket
+        # closes; remember the requested state for the next connection (#170).
+        _dotty_record_device_state(_dotty_conn_device_id(conn), state)
+        await _dotty_device_command.end_session(
+            conn,
+            reason=f"admin set-state {state}",
+            grace_s=_dotty_device_command.DEFAULT_END_SESSION_GRACE_S,
+        )
+
+
 class SimpleHttpServer:
     def __init__(self, config: dict):
         self.config = config
@@ -114,21 +226,15 @@ class SimpleHttpServer:
         device_id = data.get("device_id", "") or ""
         if not text:
             return web.json_response({"error": "text required"}, status=400)
-        if device_id:
-            conn = _dotty_active_connections.get(device_id)
-        else:
-            conn = next(iter(_dotty_active_connections.values()), None)
-        if conn is None:
-            return web.json_response(
-                {"error": "no device connected", "known": list(_dotty_active_connections)},
-                status=503,
-            )
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
         # Lazy import to avoid pulling the chat pipeline at server startup.
         from core.handle.receiveAudioHandle import startToChat
-        _spawn(startToChat(conn, text), name="inject_text_chat")
+        _spawn(startToChat(conn, text, injected=True), name="inject_text_chat")
         return web.json_response({
             "ok": True,
-            "device_id": getattr(conn, "headers", {}).get("device-id", "") or device_id,
+            "device_id": _dotty_conn_device_id(conn, device_id),
         })
 
     async def _dotty_list_devices(self, request: "web.Request") -> "web.Response":
@@ -146,21 +252,14 @@ class SimpleHttpServer:
         except Exception:
             data = {}
         device_id = (data.get("device_id") or "").strip() if isinstance(data, dict) else ""
-        if device_id:
-            conn = _dotty_active_connections.get(device_id)
-        else:
-            conn = next(iter(_dotty_active_connections.values()), None)
-        if conn is None:
-            return web.json_response(
-                {"error": "no device connected",
-                 "known": list(_dotty_active_connections)},
-                status=503,
-            )
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
         from core.handle.abortHandle import handleAbortMessage
         _spawn(handleAbortMessage(conn), name="inject_abort")
         return web.json_response({
             "ok": True,
-            "device_id": (getattr(conn, "headers", {}) or {}).get("device-id", "") or device_id,
+            "device_id": _dotty_conn_device_id(conn, device_id),
         })
 
     async def _dotty_set_head_angles(self, request: "web.Request") -> "web.Response":
@@ -183,35 +282,19 @@ class SimpleHttpServer:
             speed = int(data.get("speed", 250))
         except (TypeError, ValueError):
             return web.json_response({"error": "yaw/pitch/speed must be ints"}, status=400)
-        if device_id:
-            conn = _dotty_active_connections.get(device_id)
-        else:
-            conn = next(iter(_dotty_active_connections.values()), None)
-        if conn is None:
-            return web.json_response(
-                {"error": "no device connected",
-                 "known": list(_dotty_active_connections)},
-                status=503,
-            )
-        import json
-        import time
-        msg = json.dumps({
-            "session_id": getattr(conn, "session_id", ""),
-            "type": "mcp",
-            "payload": {
-                "jsonrpc": "2.0",
-                "method": "tools/call",
-                "params": {
-                    "name": "self.robot.set_head_angles",
-                    "arguments": {"yaw": yaw, "pitch": pitch, "speed": speed},
-                },
-                "id": int(time.time() * 1000) % 0x7FFFFFFF,
-            },
-        })
-        _spawn(conn.websocket.send(msg), name="set_head_angles_send")
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
+        _spawn(
+            _dotty_device_command.call_tool(
+                conn, "self.robot.set_head_angles",
+                {"yaw": yaw, "pitch": pitch, "speed": speed},
+            ),
+            name="set_head_angles_send",
+        )
         return web.json_response({
             "ok": True,
-            "device_id": (getattr(conn, "headers", {}) or {}).get("device-id", "") or device_id,
+            "device_id": _dotty_conn_device_id(conn, device_id),
             "yaw": yaw, "pitch": pitch, "speed": speed,
         })
 
@@ -222,6 +305,12 @@ class SimpleHttpServer:
         Direct MCP self.robot.set_state call. Phase 4 — voice phrases and the
         dashboard route through here (and through the bridge) so the state pip
         and idle profile flip without a daemon restart.
+
+        `idle` and `sleep` also end the listening session (optional
+        `"end_session": false` opts out). StateManager changes the state arc,
+        but xiaozhi's own device state stays LISTENING with the mic open until
+        the WebSocket closes — previously that meant until the 120 s no-voice
+        timeout, answering room audio in the meantime.
         """
         try:
             data = await request.json()
@@ -231,36 +320,50 @@ class SimpleHttpServer:
         state = (data.get("state") or "").strip()
         if state not in ("idle", "talk", "story_time", "security", "sleep", "dance"):
             return web.json_response({"error": f"unknown state: {state!r}"}, status=400)
-        if device_id:
-            conn = _dotty_active_connections.get(device_id)
-        else:
-            conn = next(iter(_dotty_active_connections.values()), None)
-        if conn is None:
-            return web.json_response(
-                {"error": "no device connected",
-                 "known": list(_dotty_active_connections)},
-                status=503,
-            )
-        import json
-        import time
-        msg = json.dumps({
-            "session_id": getattr(conn, "session_id", ""),
-            "type": "mcp",
-            "payload": {
-                "jsonrpc": "2.0",
-                "method": "tools/call",
-                "params": {
-                    "name": "self.robot.set_state",
-                    "arguments": {"state": state},
-                },
-                "id": int(time.time() * 1000) % 0x7FFFFFFF,
-            },
-        })
-        _spawn(conn.websocket.send(msg), name="set_state_send")
+        end_session = data.get("end_session", state in _END_SESSION_STATES)
+        if not isinstance(end_session, bool):
+            return web.json_response({"error": "end_session must be a bool"}, status=400)
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
+        # Publish intent before spawning the MCP send. A finishing dance uses
+        # this synchronous value to avoid restoring IDLE over an admin state
+        # change while the firmware state_changed echo is still in flight.
+        conn._dotty_desired_state = state
+        _spawn(
+            _dotty_set_state_then_maybe_end(conn, state, end_session),
+            name="set_state_send",
+        )
         return web.json_response({
             "ok": True,
-            "device_id": (getattr(conn, "headers", {}) or {}).get("device-id", "") or device_id,
+            "device_id": _dotty_conn_device_id(conn, device_id),
             "state": state,
+            "end_session": end_session,
+        })
+
+    async def _dotty_end_session(self, request: "web.Request") -> "web.Response":
+        """POST /xiaozhi/admin/end-session  Body: {"device_id": "<optional>"}
+
+        Ends the device's listening session without changing its State: stops
+        any reply in flight and closes the WebSocket exactly as the no-voice
+        timeout does, so the firmware drops to idle with the mic closed.
+        Fire-and-forget.
+        """
+        try:
+            data = await request.json()
+        except Exception:
+            data = {}
+        device_id = (data.get("device_id") or "").strip() if isinstance(data, dict) else ""
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
+        _spawn(
+            _dotty_device_command.end_session(conn, reason="admin end-session"),
+            name="end_session",
+        )
+        return web.json_response({
+            "ok": True,
+            "device_id": _dotty_conn_device_id(conn, device_id),
         })
 
     async def _dotty_set_toggle(self, request: "web.Request") -> "web.Response":
@@ -279,35 +382,18 @@ class SimpleHttpServer:
         if name not in ("kid_mode", "smart_mode"):
             return web.json_response({"error": f"unknown toggle: {name!r}"}, status=400)
         enabled = bool(data.get("enabled"))
-        if device_id:
-            conn = _dotty_active_connections.get(device_id)
-        else:
-            conn = next(iter(_dotty_active_connections.values()), None)
-        if conn is None:
-            return web.json_response(
-                {"error": "no device connected",
-                 "known": list(_dotty_active_connections)},
-                status=503,
-            )
-        import json
-        import time
-        msg = json.dumps({
-            "session_id": getattr(conn, "session_id", ""),
-            "type": "mcp",
-            "payload": {
-                "jsonrpc": "2.0",
-                "method": "tools/call",
-                "params": {
-                    "name": "self.robot.set_toggle",
-                    "arguments": {"name": name, "enabled": enabled},
-                },
-                "id": int(time.time() * 1000) % 0x7FFFFFFF,
-            },
-        })
-        _spawn(conn.websocket.send(msg), name="set_toggle_send")
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
+        _spawn(
+            _dotty_device_command.call_tool(
+                conn, "self.robot.set_toggle", {"name": name, "enabled": enabled},
+            ),
+            name="set_toggle_send",
+        )
         return web.json_response({
             "ok": True,
-            "device_id": (getattr(conn, "headers", {}) or {}).get("device-id", "") or device_id,
+            "device_id": _dotty_conn_device_id(conn, device_id),
             "name": name, "enabled": enabled,
         })
 
@@ -325,35 +411,18 @@ class SimpleHttpServer:
         except Exception:
             data = {}
         device_id = (data.get("device_id") or "").strip()
-        if device_id:
-            conn = _dotty_active_connections.get(device_id)
-        else:
-            conn = next(iter(_dotty_active_connections.values()), None)
-        if conn is None:
-            return web.json_response(
-                {"error": "no device connected",
-                 "known": list(_dotty_active_connections)},
-                status=503,
-            )
-        import json
-        import time
-        msg = json.dumps({
-            "session_id": getattr(conn, "session_id", ""),
-            "type": "mcp",
-            "payload": {
-                "jsonrpc": "2.0",
-                "method": "tools/call",
-                "params": {
-                    "name": "self.robot.set_face_identified",
-                    "arguments": {},
-                },
-                "id": int(time.time() * 1000) % 0x7FFFFFFF,
-            },
-        })
-        _spawn(conn.websocket.send(msg), name="set_face_identified_send")
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
+        _spawn(
+            _dotty_device_command.call_tool(
+                conn, "self.robot.set_face_identified", {},
+            ),
+            name="set_face_identified_send",
+        )
         return web.json_response({
             "ok": True,
-            "device_id": (getattr(conn, "headers", {}) or {}).get("device-id", "") or device_id,
+            "device_id": _dotty_conn_device_id(conn, device_id),
         })
 
     async def _dotty_take_photo(self, request: "web.Request") -> "web.Response":
@@ -375,36 +444,52 @@ class SimpleHttpServer:
         question = (data.get("question") or "").strip()
         if not question:
             return web.json_response({"error": "question required"}, status=400)
-        if device_id:
-            conn = _dotty_active_connections.get(device_id)
-        else:
-            conn = next(iter(_dotty_active_connections.values()), None)
-        if conn is None:
-            return web.json_response(
-                {"error": "no device connected",
-                 "known": list(_dotty_active_connections)},
-                status=503,
-            )
-        import json
-        import time
-        msg = json.dumps({
-            "session_id": getattr(conn, "session_id", ""),
-            "type": "mcp",
-            "payload": {
-                "jsonrpc": "2.0",
-                "method": "tools/call",
-                "params": {
-                    "name": "self.camera.take_photo",
-                    "arguments": {"question": question},
-                },
-                "id": int(time.time() * 1000) % 0x7FFFFFFF,
-            },
-        })
-        _spawn(conn.websocket.send(msg), name="take_photo_send")
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
+        _spawn(
+            _dotty_device_command.call_tool(
+                conn, "self.camera.take_photo", {"question": question},
+            ),
+            name="take_photo_send",
+        )
         return web.json_response({
             "ok": True,
-            "device_id": (getattr(conn, "headers", {}) or {}).get("device-id", "") or device_id,
+            "device_id": _dotty_conn_device_id(conn, device_id),
             "question": question,
+        })
+
+    async def _dotty_mcp_call(self, request: "web.Request") -> "web.Response":
+        """POST /xiaozhi/admin/mcp-call
+        Body: {"device_id": "<optional>", "tool": "self.x.y", "arguments": {...}}
+
+        Allow-listed firmware MCP tools that have no dedicated admin route
+        (device status, volume, brightness, theme, LEDs, reminders). Fire and
+        forget like the other routes: the response carries `request_id` and
+        `session_id`, and the device's reply is logged by xiaozhi's MCP
+        handler as an `id`-matched result frame that scripts/dotty_mcp_check.py
+        reads back. See device_command.MCP_CALL_TOOLS for the allow-list.
+        """
+        try:
+            data = await request.json()
+        except Exception:
+            return web.json_response({"error": "invalid JSON"}, status=400)
+        tool = data.get("tool")
+        arguments = data.get("arguments", {})
+        problem = _dotty_device_command.validate_mcp_call(tool, arguments)
+        if problem:
+            return web.json_response({"error": problem}, status=400)
+        device_id = (data.get("device_id") or "").strip()
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
+        request_id = await _dotty_device_command.call_tool(conn, tool, arguments)
+        return web.json_response({
+            "ok": True,
+            "device_id": _dotty_conn_device_id(conn, device_id),
+            "tool": tool,
+            "request_id": request_id,
+            "session_id": getattr(conn, "session_id", ""),
         })
 
     async def _dotty_list_songs(self, request: "web.Request") -> "web.Response":
@@ -421,18 +506,25 @@ class SimpleHttpServer:
             names = sorted(_os.listdir(base))
         except OSError as exc:
             return web.json_response({"error": str(exc), "base": base}, status=500)
-        ok_ext = {".opus", ".ogg", ".wav", ".mp3"}
-        files = [n for n in names if _os.path.splitext(n)[1].lower() in ok_ext]
+        # Same set play-asset accepts. MIDI used to be filtered out here, so
+        # the dashboard and play_song listed only purr.opus while the songs
+        # dir held six .mid tunes.
+        files = [n for n in names if _os.path.splitext(n)[1].lower() in _ASSET_OK_EXT]
         return web.json_response({"base": base, "files": files})
 
     async def _dotty_play_asset(self, request: "web.Request") -> "web.Response":
         """POST /xiaozhi/admin/play-asset
-        Body: {"device_id": "<optional>", "asset": "/abs/path/to/file"}
+        Body: {"device_id": "<optional>", "asset": "/abs/path/to/file",
+               "after_turn": <optional bool>}
 
         Decodes the named audio asset (WAV, Opus, MP3, etc.) and streams
         it to the device as Opus 60 ms frames using the same push path as
         dance/singing mode.  Returns 200 immediately; playback is
         fire-and-forget.  Respects conn.client_abort for barge-in.
+
+        Mid-turn, a plain request is refused (409). With after_turn (the
+        play_song voice tool) it is accepted and plays once the turn has
+        finished speaking; the response then carries "after_turn": true.
         """
         try:
             data = await request.json()
@@ -455,17 +547,10 @@ class SimpleHttpServer:
             return web.json_response(
                 {"error": f"asset not found: {asset_path}"}, status=404
             )
-        if device_id:
-            conn = _dotty_active_connections.get(device_id)
-        else:
-            conn = next(iter(_dotty_active_connections.values()), None)
-        if conn is None:
-            return web.json_response(
-                {"error": "no device connected",
-                 "known": list(_dotty_active_connections)},
-                status=503,
-            )
-        resolved_id = (getattr(conn, "headers", {}) or {}).get("device-id", "") or device_id
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
+        resolved_id = _dotty_conn_device_id(conn, device_id)
 
         # DOTTY-PATCH: don't clobber a live chat turn. play-asset is timer-driven
         # on the first available device, so a purr/song landing mid-conversation
@@ -473,9 +558,11 @@ class SimpleHttpServer:
         # idle in its finally block while chat TTS is still streaming — cancelling
         # the user's barge-in and corrupting the turn. Refuse instead; a dropped
         # ambient asset is the correct outcome here.
-        if getattr(conn, "client_is_speaking", False) and not getattr(
+        mid_turn = getattr(conn, "client_is_speaking", False) and not getattr(
             conn, "client_abort", False
-        ):
+        )
+        wait_for_turn = mid_turn and data.get("after_turn") is True
+        if mid_turn and not wait_for_turn:
             return web.json_response(
                 {"error": "device busy (mid-turn)", "device_id": resolved_id},
                 status=409,
@@ -529,18 +616,35 @@ class SimpleHttpServer:
                 return pkts
 
             try:
-                pkts = await asyncio.get_running_loop().run_in_executor(None, _decode)
+                if _os.path.splitext(asset_path)[1].lower() in _MIDI_EXT:
+                    # ffmpeg cannot decode MIDI; reuse dance mode's
+                    # fluidsynth renderer (cached by path + mtime + rate).
+                    from core.handle.receiveAudioHandle import _encode_midi_to_opus
+                    pkts = await _encode_midi_to_opus(asset_path, conn.sample_rate)
+                else:
+                    pkts = await asyncio.get_running_loop().run_in_executor(None, _decode)
             except Exception as exc:
                 self.logger.bind(tag=TAG).warning(
                     f"play-asset decode failed {asset_path!r}: {exc}"
                 )
                 return
 
+            if wait_for_turn and not await _wait_for_turn_end(conn):
+                self.logger.bind(tag=TAG).info(
+                    f"play-asset dropped: turn did not end cleanly "
+                    f"device={resolved_id} asset={_os.path.basename(asset_path)}"
+                )
+                return
+
             conn.client_abort = False
             conn.client_is_speaking = True
             sent = 0
+            # DOTTY-PATCH: frame sends routed through the DeviceCommand
+            # per-conn send lock so a concurrent admin MCP call (e.g. a
+            # sound-turner head-turn) can't interleave mid-frame.
+            _send = _dotty_device_command.send_serialized
             try:
-                await conn.websocket.send(_json.dumps({
+                await _send(conn, _json.dumps({
                     "type": "tts",
                     "state": "sentence_start",
                     "text": "",
@@ -552,7 +656,7 @@ class SimpleHttpServer:
                             f"play-asset aborted after {sent}/{len(pkts)} packets"
                         )
                         break
-                    await conn.websocket.send(pkt)
+                    await _send(conn, pkt)
                     sent += 1
                     await asyncio.sleep(0.06)
             except Exception as exc:
@@ -560,7 +664,7 @@ class SimpleHttpServer:
             finally:
                 conn.client_is_speaking = False
                 try:
-                    await conn.websocket.send(_json.dumps({
+                    await _send(conn, _json.dumps({
                         "type": "tts",
                         "state": "stop",
                         "session_id": conn.session_id,
@@ -574,7 +678,10 @@ class SimpleHttpServer:
                 )
 
         _spawn(_dispatch(), name="play_asset_dispatch")
-        return web.json_response({"ok": True, "device_id": resolved_id, "asset": asset_path})
+        body = {"ok": True, "device_id": resolved_id, "asset": asset_path}
+        if wait_for_turn:
+            body["after_turn"] = True
+        return web.json_response(body)
 
     async def _dotty_say(self, request: "web.Request") -> "web.Response":
         """POST /xiaozhi/admin/say
@@ -604,21 +711,14 @@ class SimpleHttpServer:
         device_id = (data.get("device_id") or "").strip()
         if not text:
             return web.json_response({"error": "text required"}, status=400)
-        if device_id:
-            conn = _dotty_active_connections.get(device_id)
-        else:
-            conn = next(iter(_dotty_active_connections.values()), None)
-        if conn is None:
-            return web.json_response(
-                {"error": "no device connected",
-                 "known": list(_dotty_active_connections)},
-                status=503,
-            )
+        conn, err = _dotty_resolve_conn(device_id)
+        if err is not None:
+            return err
         if not getattr(conn, "tts", None):
             return web.json_response(
                 {"error": "device has no tts provider"}, status=503,
             )
-        resolved_id = (getattr(conn, "headers", {}) or {}).get("device-id", "") or device_id
+        resolved_id = _dotty_conn_device_id(conn, device_id)
 
         # Lazy imports — keep module load cheap and the dependency on
         # xiaozhi-server's TTS DTO module local to this handler.
@@ -630,16 +730,18 @@ class SimpleHttpServer:
         )
 
         sentence_id = _uuid.uuid4().hex
+        server_push_ids = getattr(conn, "_dotty_server_push_sentence_ids", None)
+        if server_push_ids is None:
+            server_push_ids = set()
+            conn._dotty_server_push_sentence_ids = server_push_ids
 
         def _enqueue() -> None:
             try:
-                # The consumer thread filters with
-                # `message.sentence_id != self.conn.sentence_id` and
-                # drops anything that doesn't match — so we stamp the
-                # conn with our new id BEFORE putting messages on the
-                # queue. This will pre-empt any in-flight TTS for this
-                # conn, which is acceptable for server-pushed greetings
-                # (they shouldn't race a chat turn in normal operation).
+                # Stamp the connection so an idle device treats this as its
+                # active utterance. Explicitly register this ID as a server
+                # push so the patched TTS consumer accepts it independently
+                # if a concurrent chat replaces conn.sentence_id (#104).
+                server_push_ids.add(sentence_id)
                 #
                 # Frame the utterance with FIRST/MIDDLE/LAST: FIRST inits
                 # consumer state, MIDDLE carries the text into the
@@ -647,6 +749,14 @@ class SimpleHttpServer:
                 # which is the actual flush. Skipping LAST is the bug
                 # that left "this should play once." stuck in the buffer
                 # behind a mid-string comma.
+                #
+                # Clear a stale abort first: upstream's TTS thread drops
+                # every message while client_abort is set, and nothing
+                # resets it until the next chat turn, so a greeting after
+                # an abort (face_lost_aborter, a dashboard stop) was lost.
+                # play-asset does the same; the aborted turn's leftover
+                # text is still discarded by the sentence_id swap.
+                conn.client_abort = False
                 conn.sentence_id = sentence_id
                 for st, body in (
                     (_SentenceType.FIRST, ""),
@@ -667,6 +777,13 @@ class SimpleHttpServer:
         # The puts are sync on a thread-safe queue, but we hop a thread
         # so the aiohttp loop never blocks on producer-side contention.
         await asyncio.to_thread(_enqueue)
+        # Consumers need the marker through text synthesis, audio queuing and
+        # sendAudioMessage's stale-sentence check (both patched at image build
+        # by scripts/patch-tts-server-push.py), but not forever. Expiry bounds per-connection state without risking
+        # eviction of an active push during a short burst.
+        asyncio.get_running_loop().call_later(
+            120.0, server_push_ids.discard, sentence_id,
+        )
         self.logger.bind(tag=TAG).info(
             f"say queued device={resolved_id} sid={sentence_id[:8]} "
             f"text={text[:60]!r}"
@@ -736,6 +853,10 @@ class SimpleHttpServer:
                             self._dotty_set_state,
                         ),
                         web.post(
+                            "/xiaozhi/admin/end-session",
+                            self._dotty_end_session,
+                        ),
+                        web.post(
                             "/xiaozhi/admin/set-toggle",
                             self._dotty_set_toggle,
                         ),
@@ -750,6 +871,9 @@ class SimpleHttpServer:
                         web.post(
                             "/xiaozhi/admin/play-asset",
                             self._dotty_play_asset,
+                        ),
+                        web.post(
+                            "/xiaozhi/admin/mcp-call", self._dotty_mcp_call
                         ),
                         web.get(
                             "/xiaozhi/admin/songs",

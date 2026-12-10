@@ -18,6 +18,14 @@ from typing import Any, Dict, Optional
 # wherever the returned Task isn't kept by the caller.
 _BACKGROUND_TASKS: set = set()
 
+# Per-device wall-clock timestamps for ambient face-wake gating across WS
+# reconnects (firmware WakeWordInvoke("face") sends listen/detect text="face").
+_LAST_FACE_GREET_TS: Dict[str, float] = {}
+_LAST_FACE_LOST_TS: Dict[str, float] = {}
+_FACE_WAKE_COOLDOWN_SEC: float = float(
+    os.environ.get("FACE_GREET_MIN_INTERVAL_SEC", "7200")
+)
+
 
 def _spawn(coro, *, name: str | None = None):
     t = asyncio.create_task(coro, name=name)
@@ -68,11 +76,6 @@ class EventTextMessageHandler(TextMessageHandler):
             os.environ.get("BRIDGE_URL")
             or os.environ.get("VISION_BRIDGE_URL", "")
         )
-        if not bridge_url:
-            conn.logger.bind(tag=TAG).warning(
-                "no BRIDGE_URL/VISION_BRIDGE_URL set, dropping perception event"
-            )
-            return
 
         # Description-based identity hooks — see
         # `receiveAudioHandle._capture_room_description_async`.
@@ -111,6 +114,16 @@ class EventTextMessageHandler(TextMessageHandler):
                 new_state = ((msg_json.get("data") or {}).get("state") or "").strip().lower()
                 if new_state:
                     conn.current_state = new_state
+                    conn._dotty_desired_state = new_state
+                    # Survives this WebSocket so a reconnect still knows a
+                    # sticky state (#170). Imported lazily like the
+                    # receiveAudioHandle hook below.
+                    from core.portal_bridge import record_device_state
+                    record_device_state(device_id, new_state)
+                if new_state == "sleep":
+                    # Hold the connection open so the dashboard can wake it.
+                    from core.utils.device_command import keep_alive_while_asleep
+                    keep_alive_while_asleep(conn)
             except Exception:
                 pass
         # Listen on `face_detected`. Prior firmware also emitted
@@ -118,6 +131,8 @@ class EventTextMessageHandler(TextMessageHandler):
         # FaceRecognizer scaffold; that scaffold + emission were removed
         # in fw-v1.3.2 (firmware `ea3f04b`), so the bridge no longer
         # needs the dual-event handling.
+        elif event_name == "face_lost":
+            _LAST_FACE_LOST_TS[device_id] = time.time()
         elif event_name == "face_detected":
             try:
                 # Talk-active gate: subsequent face_detected events while
@@ -135,8 +150,7 @@ class EventTextMessageHandler(TextMessageHandler):
                     conn.logger.bind(tag=TAG).debug(
                         "room_view: skipped face_detected — current_state=talk"
                     )
-                    return
-                if (not getattr(conn, "_room_description", None)
+                elif (not getattr(conn, "_room_description", None)
                         and not getattr(
                             conn, "_room_description_in_flight", False)):
                     # Imported lazily — receiveAudioHandle imports
@@ -158,6 +172,14 @@ class EventTextMessageHandler(TextMessageHandler):
                 conn.logger.bind(tag=TAG).warning(
                     f"room_view: failed to start capture: {exc}"
                 )
+
+        # The in-process hooks above (state tracking, room-view cache) run
+        # regardless; only the relay to dotty-behaviour needs the URL.
+        if not bridge_url:
+            conn.logger.bind(tag=TAG).warning(
+                "no BRIDGE_URL/VISION_BRIDGE_URL set, dropping perception event"
+            )
+            return
 
         # Firmware ts is ms-since-boot, not wall-clock — useless for
         # consumer "last N seconds" comparisons across the relay hop.
@@ -190,7 +212,70 @@ class EventTextMessageHandler(TextMessageHandler):
                     f"perception POST failed: {exc}"
                 )
 
-        # _spawn(asyncio.to_thread(_post), name="perception_event_post")
+        _spawn(asyncio.to_thread(_post), name="perception_event_post")
+
+
+class _DottyListenTextMessageHandler(ListenTextMessageHandler):
+    """Gate ambient wake-word detect frames (`face`, `head_pet_hold`).
+
+    Firmware `WakeWordInvoke("face")` opens the mic (via the follow-up
+    `listen:start` frame) AND emits `listen:detect` with `text="face"`.
+    Upstream `ListenTextMessageHandler` feeds that literal text to the LLM.
+    Suppress it within the 2-hour face-absence cooldown (mic still opens
+    silently), and rewrite `"face"` -> `"Hi!"` when a greeting IS due.
+    """
+
+    async def handle(self, conn, msg_json: Dict[str, Any]) -> None:
+        if msg_json.get("state") == "detect":
+            text = (msg_json.get("text") or "").strip().lower()
+            device_id = "unknown"
+            try:
+                device_id = conn.headers.get("device-id", "unknown")
+            except Exception:
+                pass
+
+            if text == "head_pet_hold":
+                conn.logger.bind(tag=TAG).info(
+                    "head_pet_hold detect: mic-only (skipping LLM turn)"
+                )
+                return
+
+            if text == "face":
+                now = time.time()
+                last_greet = _LAST_FACE_GREET_TS.get(device_id, 0.0)
+                last_lost = _LAST_FACE_LOST_TS.get(device_id, 0.0)
+                if (now - last_greet) < _FACE_WAKE_COOLDOWN_SEC or (
+                    last_lost > 0.0 and (now - last_lost) < _FACE_WAKE_COOLDOWN_SEC
+                ):
+                    conn.logger.bind(tag=TAG).info(
+                        f"face detect suppressed (cooldown={int(_FACE_WAKE_COOLDOWN_SEC)}s); mic-only"
+                    )
+                    return
+                _LAST_FACE_GREET_TS[device_id] = now
+                greet_text = os.environ.get("FACE_GREET_TEXT", "Hi!").strip()
+                if not greet_text:
+                    conn.logger.bind(tag=TAG).info(
+                        "face detect: FACE_GREET_TEXT empty; mic-only"
+                    )
+                    return
+                conn.logger.bind(tag=TAG).info(
+                    f"face detect: first sight in >= {int(_FACE_WAKE_COOLDOWN_SEC)}s -> greeting ({greet_text!r})"
+                )
+                msg_json = {**msg_json, "text": greet_text}
+
+        await super().handle(conn, msg_json)
+
+
+class _CountingAbortTextMessageHandler(AbortTextMessageHandler):
+    """Device abort frame — same handling, but an abort that cuts off a reply
+    counts toward the barge-in storm that ends the session (#105)."""
+
+    async def handle(self, conn, msg_json: Dict[str, Any]) -> None:
+        was_speaking = bool(getattr(conn, "client_is_speaking", False))
+        await super().handle(conn, msg_json)
+        if was_speaking:
+            from core.handle.receiveAudioHandle import _note_barge_in
+            _note_barge_in(conn)
 
 
 class TextMessageHandlerRegistry:
@@ -203,8 +288,8 @@ class TextMessageHandlerRegistry:
     def _register_default_handlers(self) -> None:
         handlers = [
             HelloTextMessageHandler(),
-            AbortTextMessageHandler(),
-            ListenTextMessageHandler(),
+            _CountingAbortTextMessageHandler(),  # Dotty: counts barge-ins (#105)
+            _DottyListenTextMessageHandler(),    # Dotty: 2h face-wake gate
             IotTextMessageHandler(),
             McpTextMessageHandler(),
             ServerTextMessageHandler(),

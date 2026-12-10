@@ -1,7 +1,7 @@
 # dotty-behaviour
 
 Unraid-resident successor to the RPi-hosted `zeroclaw-bridge`. Hosts
-the perception event bus, the 11 ambient-perception consumers (running
+the perception event bus, the 12 ambient-perception consumers (running
 set is env-gated), vision and audio explain endpoints, the proactive
 greeter, and the per-device caches consumed by all of the above. It
 **serves** the perception / vision / audio data endpoints that the
@@ -80,7 +80,7 @@ Subsequent slices land:
 | Slice                       | What it adds                                          |
 |-----------------------------|-------------------------------------------------------|
 | Outbound dispatchers        | `dispatch/xiaozhi.py` (admin client) + `dispatch/llm.py` (llama-swap narrative) |
-| 11 consumers                | `consumers/{face_greeter,wake_word_turner,sound_turner,face_lost_aborter,face_identified_refresher,purr_player,security_cycle,scene_synthesis,idle_photographer,sleep_dreamer,dance_reflector}.py` (running set env-gated) |
+| 12 consumers                | `consumers/{face_greeter,wake_word_turner,sound_turner,face_lost_aborter,face_identified_refresher,purr_player,security_cycle,scene_synthesis,idle_photographer,sleep_dreamer,sleep_scheduler,dance_reflector}.py` (running set env-gated) |
 | Vision / audio explain      | `routes/vision.py` + `routes/audio.py` + OpenRouter VLM/ASR clients |
 | Greeter + household         | `greeter/` + `household/` (ported from `bridge/`)     |
 | Calendar + weather          | `routes/calendar.py` + cache loops                     |

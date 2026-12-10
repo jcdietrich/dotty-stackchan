@@ -381,3 +381,132 @@ def test_ephemeral_devices_are_ignored() -> None:
         assert xiaozhi.set_state_calls == []
 
     asyncio.run(go())
+
+
+def test_continuous_events_do_not_starve_periodic_tick() -> None:
+    async def go() -> None:
+        state = PerceptionState()
+        xiaozhi = FakeXiaozhi()
+        clock = [_ts(19, 59)]
+        state.update_state("dotty-1", "state_changed", {"state": "idle"}, clock[0])
+        sched = _make_scheduler(state, xiaozhi, clock, tick_sec=0.05)
+        task = asyncio.create_task(sched.run())
+        try:
+            await let_consumer_settle()
+            clock[0] = _ts(20, 0)
+            # Flood sound_event faster than tick_sec (every 10ms for 100ms).
+            for i in range(10):
+                _emit(state, "dotty-1", "sound_event", {"direction": "left"}, clock[0] + i)
+                await asyncio.sleep(0.01)
+            assert xiaozhi.set_state_calls == [
+                {"device_id": "dotty-1", "state": "sleep"}
+            ]
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(go())
+
+
+def test_reconnect_sleep_reemit_retries_pending_wake() -> None:
+    async def go() -> None:
+        state = PerceptionState()
+        xiaozhi = FakeXiaozhi(set_state_result=False)
+        clock = [_ts(14, 59)]
+        state.update_state("dotty-1", "state_changed", {"state": "sleep"}, clock[0])
+        sched = _make_scheduler(state, xiaozhi, clock, tick_sec=10.0, retry_cooldown_sec=30.0)
+        task = asyncio.create_task(sched.run())
+        try:
+            await let_consumer_settle()
+            # Nap ends at 15:00; initial wake fails (WS closed).
+            clock[0] = _ts(15, 0)
+            await sched.evaluate_all()
+            assert len(xiaozhi.set_state_calls) == 1
+
+            # 35s later WS reconnects and firmware re-emits state_changed("sleep").
+            xiaozhi.set_state_result = True
+            clock[0] = _ts(15, 0) + 35.0
+            _emit(state, "dotty-1", "state_changed", {"state": "sleep"}, clock[0])
+            await let_consumer_settle()
+            assert len(xiaozhi.set_state_calls) == 2
+            assert xiaozhi.set_state_calls[-1] == {
+                "device_id": "dotty-1", "state": "idle", "end_session": False
+            }
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(go())
+
+
+def test_first_sleep_event_near_window_end_still_wakes_on_exit() -> None:
+    async def go() -> None:
+        state = PerceptionState()
+        xiaozhi = FakeXiaozhi()
+        clock = [_ts(14, 59) + 50.0]
+        sched = _make_scheduler(state, xiaozhi, clock, tick_sec=10.0)
+        task = asyncio.create_task(sched.run())
+        try:
+            await let_consumer_settle()
+            # Device first appears in sleep 10s before nap ends (no intervening tick).
+            _emit(state, "dotty-1", "state_changed", {"state": "sleep"}, clock[0])
+            await let_consumer_settle()
+
+            # Window exits at 15:00 -> wakes silently.
+            clock[0] = _ts(15, 0)
+            await sched.evaluate_all()
+            assert xiaozhi.set_state_calls == [
+                {"device_id": "dotty-1", "state": "idle", "end_session": False}
+            ]
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(go())
+
+
+def test_reboot_preceded_by_other_event_still_resleeps_immediately() -> None:
+    async def go() -> None:
+        state = PerceptionState()
+        xiaozhi = FakeXiaozhi()
+        clock = [_ts(22, 0)]
+        sched = _make_scheduler(state, xiaozhi, clock, wake_idle_sec=900.0)
+        task = asyncio.create_task(sched.run())
+        try:
+            await let_consumer_settle()
+            _emit(state, "dotty-1", "state_changed", {"state": "sleep", "firmware_ts_ms": 900000}, clock[0])
+            await let_consumer_settle()
+
+            # Rebooted device emits chat_status before state_changed("idle").
+            clock[0] = _ts(22, 5)
+            _emit(state, "dotty-1", "chat_status", {"listening": False, "firmware_ts_ms": 2000}, clock[0])
+            _emit(state, "dotty-1", "state_changed", {"state": "idle", "firmware_ts_ms": 2500}, clock[0])
+            await let_consumer_settle()
+            assert xiaozhi.set_state_calls == [
+                {"device_id": "dotty-1", "state": "sleep"}
+            ]
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(go())
+
+
+def test_unknown_current_state_and_dance_active_defer_sleep() -> None:
+    async def go() -> None:
+        state = PerceptionState()
+        xiaozhi = FakeXiaozhi()
+        clock = [_ts(20, 30)]
+        # Device has seen sound_event only, no current_state yet (KTD5).
+        state.update_state("dotty-1", "sound_event", {"direction": "left"}, clock[0])
+        sched = _make_scheduler(state, xiaozhi, clock)
+        await sched.evaluate_all()
+        assert xiaozhi.set_state_calls == []
+
+        # Device reports idle but dance_active=True -> deferred.
+        state.update_state("dotty-1", "state_changed", {"state": "idle"}, clock[0])
+        state.update_state("dotty-1", "dance_started", {}, clock[0])
+        await sched.evaluate_all()
+        assert xiaozhi.set_state_calls == []
+
+    asyncio.run(go())

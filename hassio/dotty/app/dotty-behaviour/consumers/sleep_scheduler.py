@@ -101,6 +101,7 @@ class _DeviceScheduleState:
     last_dispatch_t: float = 0.0
     last_dispatch_target: str = ""
     last_firmware_ts_ms: float | None = None
+    reboot_pending: bool = False
 
 
 class SleepScheduler:
@@ -229,25 +230,35 @@ class SleepScheduler:
         dev = self._ensure_device(device_id, current)
 
         # Track firmware_ts_ms to distinguish a firmware reboot from an
-        # explicit wake during a sleep window.
+        # explicit wake during a sleep window. Latch reboot_pending if another
+        # event arrives from the freshly-booted device before state_changed.
         fw_ts = event.data.get("firmware_ts_ms")
-        is_reboot = False
         if isinstance(fw_ts, (int, float)) and not isinstance(fw_ts, bool):
             if (
                 dev.last_firmware_ts_ms is not None
                 and float(fw_ts) < dev.last_firmware_ts_ms
+                and dev.last_state == "sleep"
             ):
-                is_reboot = True
+                dev.reboot_pending = True
             dev.last_firmware_ts_ms = float(fw_ts)
 
         if event.name == "state_changed":
             prev = dev.last_state
             new_state = (event.data.get("state") or current).strip().lower()
+            is_reboot = dev.reboot_pending
+            dev.reboot_pending = False
             dev.last_state = new_state
             if new_state == "sleep":
                 dev.woken_in_window = False
-                dev.pending_wake = False
-                return False
+                if in_window:
+                    dev.last_in_window = True
+                if prev != "sleep":
+                    # Fresh transition into sleep cancels any stale pending wake.
+                    dev.pending_wake = False
+                    return False
+                # Redundant sleep re-emit (e.g. WS reconnect): if a wake is
+                # pending, retry immediately now that the WS is open.
+                return dev.pending_wake
             # Leaving sleep
             if prev == "sleep":
                 dev.pending_wake = False
@@ -344,18 +355,23 @@ class SleepScheduler:
             self._tick_sec,
         )
         q = self._state.subscribe()
+        loop = asyncio.get_running_loop()
         try:
             await self.evaluate_all()
+            next_tick = loop.time() + self._tick_sec
             while True:
+                remaining = max(0.0, next_tick - loop.time())
                 try:
-                    event = await asyncio.wait_for(
-                        q.get(), timeout=self._tick_sec
-                    )
+                    event = await asyncio.wait_for(q.get(), timeout=remaining)
                 except asyncio.TimeoutError:
                     await self.evaluate_all()
+                    next_tick = loop.time() + self._tick_sec
                     continue
                 if self._handle_event(event):
                     await self.evaluate_device(event.device_id)
+                if loop.time() >= next_tick:
+                    await self.evaluate_all()
+                    next_tick = loop.time() + self._tick_sec
         except asyncio.CancelledError:
             log.info("sleep scheduler cancelled")
             raise

@@ -44,10 +44,11 @@ esptool --chip esp32s3 -p /dev/cu.usbmodem* --after hard-reset write-flash 0x900
 
 - **Custom Xiaozhi YAML:** Place `/share/dotty/.config.yaml` to override the generated Xiaozhi configuration. The App logs a warning on startup and validates YAML safely before applying it.
 - **Extra environment variables:** Place `/data/dotty/.env.extra` inside App data to append custom environment variables.
+  - **Scheduled bedtime & naptime:** `dotty-behaviour` defaults to privacy sleep during **20:00–08:00** (bedtime) and **14:00–15:00** (naptime) in your configured `tz_name`, returning to sleep after 15 minutes of idle if woken mid-window, and waking silently at window end. Override via `/data/dotty/.env.extra` with `SLEEP_SCHEDULE_ENABLED` (`1`/`0`), `SLEEP_SCHEDULE_WINDOWS` (comma-separated 24h `HH:MM-HH:MM`), `SLEEP_SCHEDULE_WAKE_IDLE_SEC` (default `900`), and `SLEEP_SCHEDULE_TICK_SEC` (default `30`).
 - **Live git sync (`repo_url`):** Defaults to `https://github.com/jcdietrich/dotty-stackchan` to fetch the latest code into `/app` on every restart (including `fetch_models.sh` updates). Boot fails open to pre-baked code if offline or unreachable.
 
 ## Security & Network Notes
 
 - **Dashboard (`8081/tcp`):** Disabled on the LAN by default (`null`) so access is authenticated exclusively through Home Assistant Ingress.
 - **Trusted LAN ports (`8000`, `8003`, `8090`):** These ports serve StackChan hardware on your local WiFi network and **must not be exposed to the public internet**. `/xiaozhi/admin/*` on `:8003` is automatically protected by a persisted `DOTTY_ADMIN_TOKEN` shared across all three internal services.
-- **Perception relay note:** `custom-providers/xiaozhi-patches/textMessageHandlerRegistry.py` controls whether firmware perception events (`face_detected`, `sound_event`, etc.) are relayed to `dotty-behaviour`. Check `face.todo` / `textMessageHandlerRegistry.py` if you want to toggle that relay.
+- **Perception relay note:** `custom-providers/xiaozhi-patches/textMessageHandlerRegistry.py` relays firmware perception events (`state_changed`, `face_detected`, `head_pet_started`, etc.) to `dotty-behaviour` (required for `SleepScheduler`, `SleepDreamer`, and other ambient consumers). On deployments without an appearance-bearing household roster, set `FACE_GREET_TEXT=""` in `/data/dotty/.env.extra` if you want `xiaozhi-server` to be the sole owner of bare `"Hi!"` greetings.

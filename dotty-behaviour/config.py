@@ -240,6 +240,20 @@ DREAMER_ENABLED: bool = os.environ.get("DREAMER_ENABLED", "1") == "1"
 DREAM_WINDOW_SECONDS: float = _env_float("DREAM_WINDOW_SECONDS", 28800.0)
 DREAM_COUNT_PER_NIGHT: int = _env_int("DREAM_COUNT_PER_NIGHT", 3)
 
+# sleep_scheduler — daily bedtime / naptime windows in LOCAL_TZ. Default
+# is privacy sleep during active windows unless explicitly woken (which
+# returns to sleep after WAKE_IDLE_SEC of quiet idle).
+SLEEP_SCHEDULE_ENABLED: bool = (
+    os.environ.get("SLEEP_SCHEDULE_ENABLED", "1") in ("1", "true", "True")
+)
+SLEEP_SCHEDULE_WINDOWS: str = os.environ.get(
+    "SLEEP_SCHEDULE_WINDOWS", "20:00-08:00,14:00-15:00"
+)
+SLEEP_SCHEDULE_WAKE_IDLE_SEC: float = _env_float(
+    "SLEEP_SCHEDULE_WAKE_IDLE_SEC", 900.0
+)
+SLEEP_SCHEDULE_TICK_SEC: float = _env_float("SLEEP_SCHEDULE_TICK_SEC", 30.0)
+
 # dance_reflector — write a short LLM reflection on dance_ended.
 DANCE_REFLECTOR_ENABLED: bool = (
     os.environ.get("DANCE_REFLECTOR_ENABLED", "1") == "1"

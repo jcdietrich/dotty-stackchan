@@ -115,3 +115,62 @@ def test_is_lan_url() -> None:
         "https://api.openai.com/v1", "", "not a url", "http://",
     ):
         assert not config.is_lan_url(url), url
+
+
+def _read_sleep_schedule(env: dict[str, str] | None = None) -> dict[str, object]:
+    import json
+
+    process_env = os.environ.copy()
+    for name in (
+        "SLEEP_SCHEDULE_ENABLED",
+        "SLEEP_SCHEDULE_WINDOWS",
+        "SLEEP_SCHEDULE_WAKE_IDLE_SEC",
+        "SLEEP_SCHEDULE_TICK_SEC",
+    ):
+        process_env.pop(name, None)
+    if env:
+        process_env.update(env)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import config, json; print(json.dumps({"
+            "'enabled': config.SLEEP_SCHEDULE_ENABLED,"
+            "'windows': config.SLEEP_SCHEDULE_WINDOWS,"
+            "'wake_idle_sec': config.SLEEP_SCHEDULE_WAKE_IDLE_SEC,"
+            "'tick_sec': config.SLEEP_SCHEDULE_TICK_SEC}))",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env=process_env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(result.stdout.splitlines()[-1])
+
+
+def test_sleep_schedule_defaults() -> None:
+    got = _read_sleep_schedule()
+    assert got == {
+        "enabled": True,
+        "windows": "20:00-08:00,14:00-15:00",
+        "wake_idle_sec": 900.0,
+        "tick_sec": 30.0,
+    }
+
+
+def test_sleep_schedule_env_overrides() -> None:
+    got = _read_sleep_schedule(
+        {
+            "SLEEP_SCHEDULE_ENABLED": "0",
+            "SLEEP_SCHEDULE_WINDOWS": "21:30-07:00",
+            "SLEEP_SCHEDULE_WAKE_IDLE_SEC": "1200",
+            "SLEEP_SCHEDULE_TICK_SEC": "15",
+        }
+    )
+    assert got == {
+        "enabled": False,
+        "windows": "21:30-07:00",
+        "wake_idle_sec": 1200.0,
+        "tick_sec": 15.0,
+    }

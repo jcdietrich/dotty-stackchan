@@ -32,6 +32,7 @@ class FakeXiaozhi:
     take_photo_calls: list[dict[str, Any]] = field(default_factory=list)
     capture_audio_calls: list[dict[str, Any]] = field(default_factory=list)
     take_photo_result: bool = True
+    set_state_result: bool = True
 
     @property
     def configured(self) -> bool:
@@ -62,9 +63,18 @@ class FakeXiaozhi:
         )
         return True
 
-    async def set_state(self, device_id: str, state: str) -> bool:
-        self.set_state_calls.append({"device_id": device_id, "state": state})
-        return True
+    async def set_state(
+        self,
+        device_id: str,
+        state: str,
+        *,
+        end_session: bool | None = None,
+    ) -> bool:
+        entry: dict[str, Any] = {"device_id": device_id, "state": state}
+        if end_session is not None:
+            entry["end_session"] = end_session
+        self.set_state_calls.append(entry)
+        return self.set_state_result
 
     async def set_face_identified(self, device_id: str) -> bool:
         self.set_face_identified_calls.append({"device_id": device_id})

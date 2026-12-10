@@ -166,15 +166,26 @@ class XiaozhiAdminClient:
             label="set-head-angles",
         )
 
-    async def set_state(self, device_id: str, state: str) -> bool:
+    async def set_state(
+        self,
+        device_id: str,
+        state: str,
+        *,
+        end_session: bool | None = None,
+    ) -> bool:
         """Transition the firmware StateManager into the given State.
 
         ``state`` must be one of: idle / talk / story_time / security
-        / sleep / dance. Firmware rejects unknown values.
+        / sleep / dance. Firmware rejects unknown values. Pass
+        ``end_session=False`` on scheduled ``idle`` wakes so xiaozhi-server
+        does not close the WS before firmware echoes ``state_changed``.
         """
+        payload: dict[str, Any] = {"device_id": device_id, "state": state}
+        if end_session is not None:
+            payload["end_session"] = end_session
         return await self._post(
             "/xiaozhi/admin/set-state",
-            {"device_id": device_id, "state": state},
+            payload,
             label="set-state",
         )
 

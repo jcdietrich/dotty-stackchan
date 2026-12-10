@@ -115,6 +115,19 @@ def test_set_state_payload() -> None:
     }
 
 
+def test_set_state_payload_with_end_session_false() -> None:
+    import dispatch.xiaozhi as mod
+
+    client, rec = _client_with_recorder(mod)
+    asyncio.run(client.set_state("dev-1", "idle", end_session=False))
+    assert rec.calls[0]["url"].endswith("/xiaozhi/admin/set-state")
+    assert rec.calls[0]["json"] == {
+        "device_id": "dev-1",
+        "state": "idle",
+        "end_session": False,
+    }
+
+
 def test_set_face_identified_payload() -> None:
     import dispatch.xiaozhi as mod
 

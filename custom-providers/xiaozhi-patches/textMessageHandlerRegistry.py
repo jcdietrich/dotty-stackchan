@@ -150,8 +150,7 @@ class EventTextMessageHandler(TextMessageHandler):
                     conn.logger.bind(tag=TAG).debug(
                         "room_view: skipped face_detected — current_state=talk"
                     )
-                    return
-                if (not getattr(conn, "_room_description", None)
+                elif (not getattr(conn, "_room_description", None)
                         and not getattr(
                             conn, "_room_description_in_flight", False)):
                     # Imported lazily — receiveAudioHandle imports
@@ -213,7 +212,7 @@ class EventTextMessageHandler(TextMessageHandler):
                     f"perception POST failed: {exc}"
                 )
 
-        # _spawn(asyncio.to_thread(_post), name="perception_event_post")
+        _spawn(asyncio.to_thread(_post), name="perception_event_post")
 
 
 class _DottyListenTextMessageHandler(ListenTextMessageHandler):

@@ -209,8 +209,12 @@ SOUND_TURN_QUIET_AFTER_CHAT_SEC: float = _env_float(
 )
 
 # wake_word_turner — deliberate "look at the speaker who summoned me".
+# Disabled by default: firmware BodyLanguageModifier::listen() now owns the
+# fast one-shot pre-speech directional perk-up so servos stay silent during
+# ASR. Operators should ensure deployed .env files do not pin
+# WAKE_TURN_ENABLED=1 unless server-side MCP wake turns are explicitly wanted.
 WAKE_TURN_ENABLED: bool = (
-    os.environ.get("WAKE_TURN_ENABLED", "1") not in ("0", "false", "False")
+    os.environ.get("WAKE_TURN_ENABLED", "0") in ("1", "true", "True")
 )
 WAKE_TURN_YAW_DEG: int = _env_int("WAKE_TURN_YAW_DEG", 45)
 WAKE_TURN_SPEED: int = _env_int("WAKE_TURN_SPEED", 200)

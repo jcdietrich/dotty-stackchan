@@ -28,7 +28,7 @@ Pair this with [hardware.md](./hardware.md) (the physical LED ring + servos) and
 
 The firmware boots into `idle` with both toggles **off**. The bridge resyncs toggles from disk on the first turn after each reconnect. State transitions land via voice phrases, camera edges (`face_detected` → `talk` while awake), head touch (sleep → idle), or `/xiaozhi/admin/set-state` from the dashboard.
 
-**Speech sub-states** are conveyed by face animations (eye gestures, talking mouth) and the dedicated **listening pixel** at right-ring index 11. `thinking` and `speaking` have no LED — they live on the face. `listening` lights pixel 11 red so the user knows when their voice is being captured as a turn.
+**Speech sub-states** are conveyed by face animations (eye gestures, talking mouth, and active-listening perked eyes + directional ear-side sound ripples on `DeskRobotAvatar` skins) and the dedicated **listening pixel** at right-ring index 11. `thinking` and `speaking` have no LED — they live on the face. `listening` lights pixel 11 red and activates the on-screen listening expression plus quiet one-shot head perk-up so the user knows from any desk angle when their voice is being captured.
 
 **Smart-mode is toggle-only today.** It flips the pip and the behaviour gate, but does **not** swap the backing model — the model-swap path is v2 scope (see `docs/cutover-behaviour.md`). The previous in-process Tier1Slim hot-swap has been removed along with the Tier1Slim provider.
 

@@ -18,13 +18,11 @@ re-verify claims against the canonical specs rather than trusting our paraphrase
 |---|---|
 | Understand the overall shape | [architecture.md](./architecture.md) |
 | Know what the physical robot can do | [hardware.md](./hardware.md) |
-| Understand the voice pipeline (ASR/TTS/VAD) | [voice-pipeline.md](./voice-pipeline.md) |
-| Understand the brain (the pi agent + model matrix) | [brain.md](./brain.md) |
+| Understand the voice pipeline (VAD / Wyoming ASR & TTS) | [voice-pipeline.md](./voice-pipeline.md) |
 | Know what's on the wire between components | [protocols.md](./protocols.md) |
 | See every cross-layer signal at a glance | [interaction-map.md](./interaction-map.md) |
 | Know what mode the robot is in (and what the LEDs mean) | [modes.md](./modes.md) |
 | Find features we aren't using yet | [latent-capabilities.md](./latent-capabilities.md) |
-| Pick an LLM backend | [llm-backends.md](./llm-backends.md) |
 | Run a live-device bench verification session | [bench-runbook.md](./bench-runbook.md) |
 | Run the full-feature UAT session (filmed for Dotty's channel) | [uat-runbook.md](./uat-runbook.md) |
 | Turn UAT clips into YouTube Shorts in Dotty's voice | [uat-social.md](./uat-social.md) |
@@ -37,13 +35,11 @@ docs/
 ├── README.md                ← you are here (index)
 ├── architecture.md          ← high-level data flow, actor responsibilities
 ├── hardware.md              ← M5Stack StackChan body + firmware lineage + MCP tool catalog
-├── voice-pipeline.md        ← xiaozhi-esp32-server, FunASR/Whisper, VAD, Piper/EdgeTTS
-├── brain.md                 ← the pi agent runtime + model matrix + dashboard service
-├── protocols.md             ← Xiaozhi WebSocket, MCP-over-WS, pi RPC, emotion
+├── voice-pipeline.md        ← xiaozhi-esp32-server, SileroOnnx VAD, Wyoming Whisper & Piper
+├── protocols.md             ← Xiaozhi WebSocket, MCP-over-WS, emotion, dashboard HTTP API
 ├── interaction-map.md       ← every cross-layer signal: source, dest, protocol, notes
 ├── modes.md                 ← behavioural mode taxonomy + LED contract + transitions
 ├── latent-capabilities.md   ← upstream features we could wire up (cross-refs ROADMAP.md)
-├── llm-backends.md          ← side-by-side comparison of LLM backend options
 ├── bench-runbook.md         ← ordered live-device bench session plan (epic #122)
 ├── uat-runbook.md           ← full-feature UAT session script, filmed for YouTube
 ├── uat-social.md            ← Dotty's-channel production guide for UAT clips

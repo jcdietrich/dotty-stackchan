@@ -17,22 +17,18 @@ See [hardware.md](./hardware.md) for the full hardware spec.
 
 ### Can I use a different LLM?
 
-Yes. The LLM is pluggable via `selected_module.LLM` in `data/.config.yaml`:
-
-1. **`PiVoiceLLM` (the default)** routes voice turns to the `dotty-pi` container — the pi agent — which runs a local model on llama-swap. To change the model, see [dotty-pi/README.md](../dotty-pi/README.md) for the model-selection rules.
-2. **`OpenAICompat`** points straight at OpenAI, OpenRouter, Ollama, or any OpenAI-compatible API.
-
-See [llm-backends.md](./llm-backends.md) for the full comparison. Any model that handles English well and can follow emoji-prefix instructions will work. Larger models give better persona adherence; smaller models respond faster.
+Yes. Configure `llm_url`, `llm_model`, and `llm_api_key` in the Dotty Home Assistant App options (`OpenAICompat` provider) to point at Sweetheart Core, Ollama, OpenRouter, or any OpenAI-compatible `/v1/chat/completions` API. Any model that handles English well and can follow emoji-prefix instructions will work. Larger models give better persona adherence; smaller models respond faster.
 
 ---
 
 ### Is it fully offline?
 
-Almost, and it can be with two swaps:
+Yes, when paired with a local LLM:
 
-- **ASR** (speech recognition): already fully local. FunASR runs on your server.
-- **TTS** (speech synthesis): local if you use Piper TTS. EdgeTTS requires internet (it hits Microsoft's servers).
-- **LLM**: local by default — the `dotty-pi` agent runs against a local llama-swap model. Cloud is only used if you switch to a cloud backend or turn on smart-mode.
+- **VAD** (voice activity detection): local ONNX Runtime `SileroOnnx` inside the Dotty HAOS App.
+- **ASR** (speech recognition): local via Home Assistant's **Whisper** (`core_whisper`) add-on.
+- **TTS** (speech synthesis): local via Home Assistant's **Piper** (`core_piper`) add-on.
+- **LLM**: local when pointed at a LAN OpenAI-compatible server (e.g. Sweetheart Core or Ollama), or cloud if pointed at an external API.
 
 With Piper TTS and the default local model, nothing leaves your LAN. The trade-off is that local LLMs need a GPU or beefy CPU to run at conversational speed.
 

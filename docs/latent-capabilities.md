@@ -101,7 +101,6 @@ These are all feeders for the **`ROADMAP.md`** "Map the dotty-pi ↔ xiaozhi-ser
 - [ROADMAP.md](ROADMAP.md) — live backlog; this file is a *source* for it, not a replacement.
 - [hardware.md](./hardware.md) — what the hardware features actually are.
 - [voice-pipeline.md](./voice-pipeline.md) — what the server supports upstream.
-- [brain.md](./brain.md) — what the pi agent / Qwen / llama-swap expose.
 - [references.md](./references.md) — upstream source for every capability claim.
 
 Last verified: 2026-05-18.

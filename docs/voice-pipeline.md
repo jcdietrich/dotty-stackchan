@@ -75,41 +75,30 @@ Same SenseVoiceSmall model family as the FunASR provider above, but run through 
 - **Language:** `language: en` is preserved — sherpa-onnx takes the language natively, so no English-pin patch is needed.
 - **RTF (CPU):** measured on the Docker host (Intel i5-3570, 4-core, 2012-era — *weaker* than the Pi-5 target, so a conservative floor) on a 7.15 s English utterance: **RTF ≈ 0.12 at `num_threads: 2`** (~8× real-time), 0.23 at 1 thread. Comfortably real-time without a GPU. (Transcript verified correct.) The Pi 5 / RK3588-class A76 number the issue targets (~0.05–0.10) is still pending and gates the eventual default-flip; the provider logs an `ASR-RTF` line per utterance so the on-target figure can be read straight from production logs after deploy.
 
-### LLM — provider selected at a time
+### LLM — `OpenAICompat`
 
-Pick one via `selected_module.LLM` in `.config.yaml`. The default is `PiVoiceLLM`; `OpenAICompat` is the alternate. See [llm-backends.md](./llm-backends.md) for the full comparison.
-
-#### `PiVoiceLLM` (default)
-
-Custom provider at `custom-providers/pi_voice/` (mounted into `/opt/xiaozhi-esp32-server/core/providers/llm/pi_voice/`). It doesn't run a model itself — it hands each voice turn to the **`dotty-pi` container** by running `docker exec -i dotty-pi pi --mode rpc` and exchanging JSONL messages over stdio. The pi agent owns the conversation loop (`qwen3.5:4b` on local llama-swap) and the seven `dotty-pi-ext` voice tools (`memory_lookup`, `remember`, `recall_person`, `remember_person`, `think_hard`, `take_photo`, `play_song`); only TTS-bound text streams back. See [brain.md](./brain.md).
-
-#### `OpenAICompat` (alternate)
-
-Custom provider at `custom-providers/openai_compat/openai_compat.py`. Talks directly to any OpenAI-compatible `/v1/chat/completions` endpoint — a cloud provider (OpenAI, OpenRouter) or a local llama-swap instance. Stateless and tool-less: no memory and no voice tools, so it's a chitchat-only alternate to the full `PiVoiceLLM` path. See [llm-backends.md](./llm-backends.md).
+Custom provider at `custom-providers/openai_compat/openai_compat.py`. Talks directly to any OpenAI-compatible `/v1/chat/completions` endpoint configured via HAOS App options (`llm_url`, `llm_model`, `llm_api_key` — e.g. Sweetheart Core, Ollama, or OpenRouter). Enforces the leading face emoji and Kid Mode output safety filter.
 
 ### Perception relay (xiaozhi → dotty-behaviour)
 
 `custom-providers/xiaozhi-patches/textMessageHandlerRegistry.py` adds an `EventTextMessageHandler` that intercepts firmware `event` frames over the WS and POSTs each one to `dotty-behaviour`'s `/api/perception/event`. This is what feeds the `dotty-behaviour` perception consumers — see [architecture.md](./architecture.md#perception-event-bus).
 
-### TTS — LocalPiper (active) / EdgeTTS (rollback)
+### TTS — Wyoming Piper (`core_piper`)
 
-**Active: Piper local.**
-- Engine: piper-tts 1.4.2 on ONNX runtime.
-- Voice: `en_GB-cori-medium` (Piper "medium" quality tier, British English).
-- Voice files (~63 MB total): `.onnx` + `.onnx.json` sibling, fetched from `huggingface.co/rhasspy/piper-voices`.
-- Measured on a modest i5-3570 Docker host: 0.22 s synth for 2.8 s of audio — 12.7× realtime.
-- Image: `xiaozhi-esp32-server-piper:local` (local `Dockerfile` extends the upstream image with piper-tts).
-- Runs fully offline — no external HTTP calls.
-- **License note (unverified).** Piper voices are MIT-licensed as a repo, but individual voices carry their own upstream license depending on training data. Verify the Cori-specific voice license before redistributing your robot's recordings beyond personal use. Starting point: [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices).
+**Active: Wyoming TTS (`custom-providers/tts/wyoming_tts.py`).**
+- Connects over the internal HAOS network to Home Assistant's **Piper** add-on (`core-piper:10200`) using the Wyoming TCP protocol (`synthesize` → `audio-start` / `audio-chunk` / `audio-stop`).
+- Default voice: `en_US-bobby-medium` (staged into HAOS `/share/piper/` via `scripts/stage-haos-piper-voice.py` so `wyoming-piper` discovers it alongside its built-in voices).
+- Pure-stdlib stateful streaming resampler converts Piper's PCM (typically 22,050 Hz) to the StackChan's negotiated Opus rate (24,000 Hz) in 60 ms frames with zero `numpy`/`scipy` dependency, and aborts the TCP stream immediately on barge-in.
+- Missing voices fail loudly with an explicit error (no silent fallback to another voice).
+- Runs fully offline on HAOS with zero TTS model RAM inside the Dotty container.
 
-**Rollback: EdgeTTS (`type: edge`).**
-- Uses Microsoft's unofficial Edge "Read aloud" endpoint (reverse-engineered; no official API key).
-- Voice: `en-US-AnaNeural` (our previous child-sounding voice).
-- Streaming supported; non-streaming is the default that ships with the upstream image.
-- **Known failure mode**: returns silent audio when the input text is not in the voice's language. This is the symptom we chased for the Qwen-Chinese-leak bug — an `en-US-*` voice with Chinese text = empty buffer, not an error.
-- **Risk**: MS can rate-limit, change endpoints, or kill the product. Keep an eye on [rany2/edge-tts](https://github.com/rany2/edge-tts) for ecosystem signals.
+### VAD — `SileroOnnx`
 
-One-line rollback command is in `../README.md` → "Common ops".
+Custom provider at `custom-providers/vad/silero_onnx.py` backed by `onnxruntime` and the baked-in `silero_vad.onnx` (`v5.1.2`), eliminating PyTorch (~2+ GB) from the Dotty container.
+
+### ASR — Wyoming Whisper (`core_whisper`)
+
+Custom provider at `custom-providers/asr/wyoming_asr.py` connecting over TCP to Home Assistant's **Whisper** add-on (`core-whisper:10300`), reusing the existing HAOS Whisper instance with zero ASR RAM inside Dotty.
 
 ## Custom provider mechanism
 
@@ -136,7 +125,7 @@ The TTS provider receives text **with the emoji already stripped**. The device r
 ## See also
 
 - [protocols.md](./protocols.md#xiaozhi-websocket) — how audio gets in and out (and the `/api/perception/event` wire format).
-- [brain.md](./brain.md) — the pi agent, model matrix, and dotty-pi-ext voice tools.
+- [../hassio/dotty/DOCS.md](../hassio/dotty/DOCS.md) — HAOS App configuration and Wyoming add-on setup.
 - [latent-capabilities.md](./latent-capabilities.md#voice-pipeline-unused) — unused upstream features.
 - [references.md](./references.md#voice) — all upstream voice-stack links.
 

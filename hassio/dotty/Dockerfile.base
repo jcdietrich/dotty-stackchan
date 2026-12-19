@@ -60,6 +60,10 @@ RUN uv pip install --system --no-cache \
         -r /tmp/xiaozhi-requirements.txt \
         -r /tmp/bridge-requirements.txt \
         -r /tmp/behaviour-requirements.txt \
-    && rm -f /tmp/xiaozhi-requirements.txt /tmp/bridge-requirements.txt /tmp/behaviour-requirements.txt
+    && rm -f /tmp/xiaozhi-requirements.txt /tmp/bridge-requirements.txt /tmp/behaviour-requirements.txt \
+    && mkdir -p /opt/xiaozhi-esp32-server/data \
+    && printf '{}\n' > /opt/xiaozhi-esp32-server/data/.config.yaml \
+    && python3 -c "import sys; sys.path.insert(0, '/opt/xiaozhi-esp32-server'); import core.websocket_server, core.http_server; print('XIAOZHI_IMPORTS_OK')" \
+    && rm -f /opt/xiaozhi-esp32-server/data/.config.yaml
 
 ENTRYPOINT ["/init"]

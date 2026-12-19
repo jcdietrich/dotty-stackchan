@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Pin `mcp>=1.6,<2` in `xiaozhi-requirements.txt` so upstream `xiaozhi-esp32-server v0.9.3`'s `streamablehttp_client` import works cleanly on Python 3.12.
+
 ## 0.2.0
 
 - **Slim HAOS-native runtime:** Rebase `Dockerfile.base` onto `python:3.12-slim` with a single shared Python 3.12 environment (removing PyTorch, FunASR, `faster-whisper`, `piper-tts`, `scipy`, `mido`, `fluidsynth`, `fluid-soundfont-gm`, and the dual Python 3.10/3.12 split).

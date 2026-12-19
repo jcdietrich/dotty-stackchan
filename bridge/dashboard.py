@@ -307,6 +307,11 @@ router = APIRouter(
 XIAOZHI_HOST = os.environ.get("XIAOZHI_HOST", "")
 XIAOZHI_OTA_PORT = int(os.environ.get("XIAOZHI_OTA_PORT", "8003"))
 XIAOZHI_WS_PORT = int(os.environ.get("XIAOZHI_WS_PORT", "8000"))
+WYOMING_ASR_HOST = os.environ.get("WYOMING_ASR_HOST", "").strip()
+WYOMING_ASR_PORT = int(os.environ.get("WYOMING_ASR_PORT", "10300"))
+WYOMING_TTS_HOST = os.environ.get("WYOMING_TTS_HOST", "").strip()
+WYOMING_TTS_PORT = int(os.environ.get("WYOMING_TTS_PORT", "10200"))
+WYOMING_TTS_VOICE = os.environ.get("WYOMING_TTS_VOICE", "en_US-bobby-medium").strip()
 _ADMIN_TOKEN = os.environ.get("DOTTY_ADMIN_TOKEN", "").strip()
 
 
@@ -319,7 +324,103 @@ LOG_DIR = Path(os.environ.get("CONVO_LOG_DIR", "/var/lib/dotty-bridge/logs"))
 _START_TIME = time.time()
 
 _probe_cache: dict[str, tuple[float, bool]] = {}
+_wyoming_probe_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _PROBE_TTL = 8.0
+
+
+async def _probe_wyoming_service(
+    host: str,
+    port: int,
+    kind: str,
+    expected_voice: str = "",
+    timeout: float = 1.5,
+) -> dict[str, Any]:
+    """Probe a Wyoming TCP service via `describe`.
+
+    Returns {"configured": bool, "ok": bool, "detail": str}.
+    When host is blank, returns configured=False, ok=True so non-Wyoming
+    test setups are unaffected.
+    """
+    if not host:
+        return {"configured": False, "ok": True, "detail": "not configured"}
+    key = f"{kind}:{host}:{port}:{expected_voice}"
+    now = time.monotonic()
+    cached = _wyoming_probe_cache.get(key)
+    if cached and now - cached[0] < _PROBE_TTL:
+        return cached[1]
+
+    result: dict[str, Any]
+    writer = None
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), timeout=timeout
+        )
+        writer.write(b'{"type":"describe"}\n')
+        await writer.drain()
+        line = await asyncio.wait_for(reader.readline(), timeout=timeout)
+        if not line:
+            raise EOFError("empty describe response")
+        hdr = json.loads(line.decode("utf-8"))
+        data = dict(hdr.get("data") or {})
+        dlen = int(hdr.get("data_length") or 0)
+        if dlen > 0:
+            raw = await asyncio.wait_for(reader.readexactly(dlen), timeout=timeout)
+            data.update(json.loads(raw.decode("utf-8")))
+
+        if kind == "tts":
+            tts_list = data.get("tts") or []
+            voices = [
+                str(v.get("name") or "")
+                for svc in tts_list
+                for v in (svc.get("voices") or [])
+            ]
+            if expected_voice and expected_voice not in voices:
+                result = {
+                    "configured": True,
+                    "ok": False,
+                    "detail": (
+                        f"voice {expected_voice!r} missing from {host}:{port} "
+                        "(stage in /share/piper/ and restart core_piper)"
+                    ),
+                }
+            else:
+                vlabel = expected_voice or "default"
+                result = {
+                    "configured": True,
+                    "ok": True,
+                    "detail": f"Wyoming Piper ({vlabel}) ok",
+                }
+        else:
+            asr_list = data.get("asr") or []
+            if not asr_list:
+                result = {
+                    "configured": True,
+                    "ok": False,
+                    "detail": f"no ASR backend advertised by {host}:{port}",
+                }
+            else:
+                result = {
+                    "configured": True,
+                    "ok": True,
+                    "detail": f"Wyoming Whisper ({host}:{port}) ok",
+                }
+    except Exception:
+        label = "core_piper" if kind == "tts" else "core_whisper"
+        result = {
+            "configured": True,
+            "ok": False,
+            "detail": f"{label} unreachable at {host}:{port}",
+        }
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+    _wyoming_probe_cache[key] = (now, result)
+    return result
 
 
 async def _tcp_reachable(host: str, port: int, timeout: float = 2.0) -> bool:
@@ -1668,9 +1769,13 @@ async def status_strip(request: Request, placement: str = "header") -> Any:
 
     if placement == "header":
         bridge_uptime = time.time() - _START_TIME
-        xz_ota_ok, xz_ws_ok = await asyncio.gather(
+        xz_ota_ok, xz_ws_ok, wy_asr, wy_tts = await asyncio.gather(
             _tcp_reachable(XIAOZHI_HOST, XIAOZHI_OTA_PORT),
             _tcp_reachable(XIAOZHI_HOST, XIAOZHI_WS_PORT),
+            _probe_wyoming_service(WYOMING_ASR_HOST, WYOMING_ASR_PORT, "asr"),
+            _probe_wyoming_service(
+                WYOMING_TTS_HOST, WYOMING_TTS_PORT, "tts", WYOMING_TTS_VOICE
+            ),
         )
         last_seen_ts = _stackchan_last_seen()
         if last_seen_ts is None:
@@ -1721,7 +1826,16 @@ async def status_strip(request: Request, placement: str = "header") -> Any:
         if not XIAOZHI_HOST:
             xz_status, xz_tip = "unknown", "unraid: XIAOZHI_HOST env not set"
         elif xz_ota_ok and xz_ws_ok:
-            xz_status, xz_tip = "ok", f"unraid: OTA :{XIAOZHI_OTA_PORT} + WS :{XIAOZHI_WS_PORT}"
+            wy_issues = [
+                p["detail"]
+                for p in (wy_asr, wy_tts)
+                if p.get("configured") and not p.get("ok")
+            ]
+            if wy_issues:
+                xz_status = "warn"
+                xz_tip = "unraid: " + "; ".join(wy_issues)
+            else:
+                xz_status, xz_tip = "ok", f"unraid: OTA :{XIAOZHI_OTA_PORT} + WS :{XIAOZHI_WS_PORT}"
         elif xz_ota_ok or xz_ws_ok:
             xz_status, xz_tip = "warn", "unraid: partial reachability"
         else:
@@ -1835,9 +1949,13 @@ async def host_detail(request: Request, slug: str) -> Any:
         }
     elif slug == "server":
         title = "Server (xiaozhi-esp32-server)"
-        ota_ok, ws_ok = await asyncio.gather(
+        ota_ok, ws_ok, wy_asr, wy_tts = await asyncio.gather(
             _tcp_reachable(XIAOZHI_HOST, XIAOZHI_OTA_PORT),
             _tcp_reachable(XIAOZHI_HOST, XIAOZHI_WS_PORT),
+            _probe_wyoming_service(WYOMING_ASR_HOST, WYOMING_ASR_PORT, "asr"),
+            _probe_wyoming_service(
+                WYOMING_TTS_HOST, WYOMING_TTS_PORT, "tts", WYOMING_TTS_VOICE
+            ),
         )
         n = await _xiaozhi_device_count()
         # The LLM row is honest about whether a model swap actually
@@ -1855,6 +1973,8 @@ async def host_detail(request: Request, slug: str) -> Any:
         # TODO: when xiaozhi exposes /xiaozhi/admin/config (or similar),
         # query it instead of hardcoding. For now we surface the known
         # deployment values so the modal isn't blank.
+        tts_label = wy_tts["detail"] if wy_tts.get("configured") else "Wyoming Piper"
+        asr_label = wy_asr["detail"] if wy_asr.get("configured") else "Wyoming Whisper"
         facts = [
             ("Host",     XIAOZHI_HOST or "(unset)"),
             ("OTA :%d" % XIAOZHI_OTA_PORT, "reachable" if ota_ok else "unreachable"),
@@ -1862,8 +1982,8 @@ async def host_detail(request: Request, slug: str) -> Any:
             ("Devices connected", "—" if n is None else f"{n}"),
             ("Voice channel", "active" if voice_active else "idle"),
             ("Current LLM", current_llm),
-            ("TTS provider", "LocalPiper"),
-            ("ASR provider", "SenseVoice"),
+            ("TTS provider", tts_label),
+            ("ASR provider", asr_label),
             # TODO: surface today's xiaozhi error count once the bridge
             # tails the container log or xiaozhi exposes a metric.
             ("Recent errors today", "—"),

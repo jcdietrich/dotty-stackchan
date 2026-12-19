@@ -3,6 +3,7 @@ import time
 
 import numpy as np
 import onnxruntime
+import opuslib_next
 
 from config.logger import setup_logging
 from core.providers.vad.base import VADProviderBase
@@ -66,6 +67,8 @@ class VADProvider(VADProviderBase):
         self.frame_window_threshold = int(config.get("frame_window_threshold", 3))
 
     def _init_connection_state(self, conn) -> None:
+        if not hasattr(conn, "_vad_opus_decoder") or conn._vad_opus_decoder is None:
+            conn._vad_opus_decoder = opuslib_next.Decoder(16000, 1)
         if not hasattr(conn, "_vad_state") or conn._vad_state is None:
             conn._vad_state = np.zeros((2, 1, 128), dtype=np.float32)
         if not hasattr(conn, "_vad_context") or conn._vad_context is None:
@@ -78,19 +81,20 @@ class VADProvider(VADProviderBase):
         conn.last_is_voice = False
 
     def release_conn_resources(self, conn) -> None:
-        for attr in ("_vad_state", "_vad_context"):
+        for attr in ("_vad_opus_decoder", "_vad_state", "_vad_context"):
             if hasattr(conn, attr):
                 try:
                     delattr(conn, attr)
                 except Exception:
                     pass
 
-    def is_vad(self, conn, pcm_frame: bytes) -> bool:
+    def is_vad(self, conn, opus_packet: bytes) -> bool:
         if getattr(conn, "client_listen_mode", None) == "manual":
             return True
 
         try:
             self._init_connection_state(conn)
+            pcm_frame = conn._vad_opus_decoder.decode(opus_packet, 960)
             conn.client_audio_buffer.extend(pcm_frame)
 
             client_have_voice = False
@@ -138,6 +142,9 @@ class VADProvider(VADProviderBase):
                     conn.vad_last_voice_time = time.time() * 1000.0
 
             return client_have_voice
+        except opuslib_next.OpusError as e:
+            logger.bind(tag=TAG).info(f"SileroOnnxVAD Opus decode error: {e}")
+            return False
         except Exception as e:
             logger.bind(tag=TAG).error(f"SileroOnnxVAD error processing audio: {e}")
             return False

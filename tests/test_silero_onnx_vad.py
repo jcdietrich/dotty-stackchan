@@ -72,6 +72,26 @@ def _load_silero_onnx(prob_sequence):
     fake_ort.SessionOptions = _FakeSessionOptions
     fake_ort.InferenceSession = _FakeSession
 
+    class _FakeOpusError(Exception):
+        pass
+
+    class _FakeOpusDecoder:
+        def __init__(self, sample_rate, channels):
+            self.sample_rate = sample_rate
+            self.channels = channels
+            calls["decoder_init"] = calls.get("decoder_init", 0) + 1
+
+        def decode(self, packet, frame_size):
+            calls["decode"] = calls.get("decode", 0) + 1
+            if packet == b"BAD_OPUS":
+                raise _FakeOpusError("corrupt packet")
+            # Return frame_size int16 samples (2 bytes each)
+            return b"\x00\x00" * frame_size
+
+    fake_opus = types.ModuleType("opuslib_next")
+    fake_opus.Decoder = _FakeOpusDecoder
+    fake_opus.OpusError = _FakeOpusError
+
     config_mod = types.ModuleType("config")
     logger_mod = types.ModuleType("config.logger")
 
@@ -102,6 +122,7 @@ def _load_silero_onnx(prob_sequence):
     stubs = {
         "numpy": fake_np,
         "onnxruntime": fake_ort,
+        "opuslib_next": fake_opus,
         "config": config_mod,
         "config.logger": logger_mod,
         "core": core_mod,
@@ -154,20 +175,32 @@ def test_silero_onnx_speech_to_silence_triggers_stop_and_resets_state(tmp_path):
         {"model_dir": str(tmp_path), "threshold": 0.5, "min_silence_duration_ms": 0}
     )
     conn = _make_conn()
-    chunk = b"\x00\x00" * 512  # 1024 bytes = 1 VAD chunk
 
-    # Speech onset
-    assert vad.is_vad(conn, chunk * 3) is True
+    # Speech onset: 2 Opus packets (960 samples each = 1920 samples = 3x 512-sample VAD chunks)
+    assert vad.is_vad(conn, b"opus-pkt-1") is False
+    assert vad.is_vad(conn, b"opus-pkt-2") is True
+    assert mod._test_calls["decode"] == 2
     assert conn.client_have_voice is True
     assert conn.client_voice_stop is False
     assert conn._vad_state._data[0] > 0.0  # state evolved
 
-    # Backdate last voice time so silence triggers immediately
+    # Silence: pkt-3 appends 2 False chunks (window still has 3 True); pkt-4 flips to False + stop
+    vad.is_vad(conn, b"opus-pkt-3")
     conn.vad_last_voice_time = time.time() * 1000.0 - 500.0
-    assert vad.is_vad(conn, chunk * 3) is False
+    assert vad.is_vad(conn, b"opus-pkt-4") is False
     assert conn.client_voice_stop is True
     # Multi-turn reset cleared LSTM state back to zeros
     assert conn._vad_state._data[0] == 0.0
+
+
+def test_silero_onnx_handles_opus_decode_error_gracefully(tmp_path):
+    model = tmp_path / "silero_vad.onnx"
+    model.write_bytes(b"fake-onnx")
+    mod = _load_silero_onnx([0.9])
+    vad = mod.VADProvider({"model_dir": str(tmp_path)})
+    conn = _make_conn()
+    assert vad.is_vad(conn, b"BAD_OPUS") is False
+    assert mod._test_calls["run"] == 0
 
 
 def test_silero_onnx_manual_mode_bypasses_inference(tmp_path):

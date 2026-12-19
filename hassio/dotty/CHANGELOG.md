@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Fix `SileroOnnx` VAD to decode incoming Opus packets to 16 kHz PCM via `opuslib_next.Decoder(16000, 1)` before running ONNX SileroVAD (matching upstream `silero.py`), fixing mic staying open without detecting end of speech.
+
 ## 0.2.1
 
 - Pin `mcp>=1.6,<2` in `xiaozhi-requirements.txt` so upstream `xiaozhi-esp32-server v0.9.3`'s `streamablehttp_client` import works cleanly on Python 3.12.

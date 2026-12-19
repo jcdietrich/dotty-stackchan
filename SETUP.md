@@ -216,11 +216,11 @@ All of these are edits to `data/.config.yaml` on the Docker host followed by
 
 | Complaint | Edit | File |
 |---|---|---|
-| "It cuts me off mid-sentence" | raise `min_silence_duration_ms` from 700 to e.g. 1000 | `data/.config.yaml` → VAD.SileroVAD |
+| "It cuts me off mid-sentence" | raise `min_silence_duration_ms` from 700 to e.g. 1000 | `/share/dotty/.config.yaml` → `VAD.SileroOnnx` |
 | "It waits forever after I stop talking" | lower `min_silence_duration_ms` to 400 | same |
-| "I don't like the voice" | change `voice:` to any Edge Neural voice | `data/.config.yaml` → TTS.EdgeTTS / StreamingEdgeTTS |
-| "Responses are too long" | add "Keep replies under 20 words." to the persona | `data/.config.yaml` → `prompt:` block |
-| "Too slow to reply" | switch LLM model | see [dotty-pi/README.md](../dotty-pi/README.md) for model selection rules |
+| "I don't like the voice" | change `wyoming_tts_voice` in HAOS App options | `hassio/dotty/` App config (`core_piper`) |
+| "Responses are too long" | add "Keep replies under 20 words." to `custom_prompt` | `hassio/dotty/` App config |
+| "Too slow to reply" | switch `llm_model` / `llm_url` | `hassio/dotty/` App config (see [hassio/dotty/DOCS.md](hassio/dotty/DOCS.md)) |
 | "No facial expression change" | check response actually starts with a supported emoji (tail logs) | — |
 
 ---

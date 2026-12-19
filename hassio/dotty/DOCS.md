@@ -1,29 +1,41 @@
 # Dotty StackChan Home Assistant App
 
-Self-hosted voice server (`xiaozhi-esp32-server`), perception/behaviour daemon (`dotty-behaviour`), and admin dashboard (`bridge.py`) packaged as a single Home Assistant App for M5Stack StackChan hardware.
+Self-hosted voice server (`xiaozhi-esp32-server`), perception/behaviour daemon (`dotty-behaviour`), and admin dashboard (`bridge.py`) packaged as a single slim Home Assistant App for M5Stack StackChan hardware.
 
-## Hardware Requirements
+## Prerequisites & Hardware Requirements
 
-- **RAM:** Minimum **4 GB** recommended on HAOS when running local `FunASR` (SenseVoiceSmall + SileroVAD + Piper TTS + 3 Python services). If you already run Home Assistant's **Whisper** add-on (`core_whisper`), set `asr_module: Wyoming` (default host `core-whisper`, port `10300`) to reuse it over the internal HAOS network with zero extra ASR RAM in Dotty.
+- **Home Assistant Add-ons:**
+  - **Whisper** (`core_whisper`, Wyoming ASR on `core-whisper:10300`) — handles speech-to-text over the internal HAOS network.
+  - **Piper** (`core_piper`, Wyoming TTS on `core-piper:10200`) — handles text-to-speech over the internal HAOS network.
+- **RAM:** ~200–350 MB RSS for Dotty itself (no local PyTorch, FunASR, `faster-whisper`, or `piper-tts` inside the Dotty container).
 - **Architecture:** `amd64` and `aarch64` (arm64).
 
 ## Installation
 
-1. In Home Assistant, go to **Settings → Apps → App Store → Repositories** (three-dots menu).
-2. Add repository URL:
+1. Ensure the official Home Assistant **Whisper** (`core_whisper`) and **Piper** (`core_piper`) add-ons are installed and running.
+2. *(Optional — custom voice)* To use Dotty's custom `en_US-bobby-medium` Piper voice with `core_piper`, stage the voice files into HAOS `/share/piper/` (normalizing the voice metadata JSON for `wyoming-piper`) and restart `core_piper`:
+   ```bash
+   python3 scripts/stage-haos-piper-voice.py --dest /share/piper
+   ```
+3. In Home Assistant, go to **Settings → Apps → App Store → Repositories** (three-dots menu) and add:
    ```
    https://github.com/jcdietrich/dotty-stackchan
    ```
-3. Install **Dotty StackChan**.
-4. Configure at least `host_ip` (your HAOS LAN IP reachable by the StackChan ESP32-S3 over WiFi), `llm_model: dotty` (so Sweetheart Core routes to `DottyFSMAgent` and Dotty's memory), and `llm_api_key` (your `SWEETHEART_API_KEY`; automatically forwarded to `NARRATIVE_API_KEY` for `dotty-behaviour`). `llm_url` defaults to `http://<host_ip>:11434/v1` when left blank.
-5. Start the App and open **Dotty** in the Home Assistant sidebar (Ingress).
+4. Install **Dotty StackChan**.
+5. Configure at least:
+   - `host_ip`: your HAOS LAN IP reachable by the StackChan ESP32-S3 over WiFi
+   - `llm_model`: e.g. `dotty` (or your OpenAI-compatible LLM model name)
+   - `llm_api_key`: your LLM / Sweetheart API key (automatically forwarded to `NARRATIVE_API_KEY` for `dotty-behaviour`)
+   - `wyoming_asr_host` / `wyoming_asr_port` (defaults: `core-whisper` / `10300`)
+   - `wyoming_tts_host` / `wyoming_tts_port` / `wyoming_tts_voice` (defaults: `core-piper` / `10200` / `en_US-bobby-medium`)
+6. Start the App and open **Dotty** in the Home Assistant sidebar (Ingress).
 
-## First-Boot Model Provisioning
+## Runtime Architecture
 
-- On first boot, the dashboard (`:8081` via Ingress) and behaviour daemon (`:8090`) start immediately.
-- `xiaozhi-server` automatically downloads missing weights for your selected ASR (`SenseVoiceSmall` or `whisper-small.en-ct2`) and `LocalPiper` voice into `/data/dotty/models/` before opening ports `8000`/`8003`. Watch the App logs during the initial ~1–3 minute download.
-- Custom Piper voices not hosted in `rhasspy/piper-voices` (such as `en_US-bobby-medium`) automatically fall back to the `piper-voices` GitHub Release on `jcdietrich/dotty-stackchan`.
-- To supply custom or pre-downloaded weights without downloading, place them under `/share/dotty/models/<SenseVoiceSmall|piper|whisper-small.en-ct2>/`. Each subdirectory overrides independently without touching baked-in `SileroVAD`.
+- Single slim `python:3.12-slim` image with baked-in ONNX Runtime SileroVAD (`SileroOnnx` + `silero_vad.onnx`).
+- No first-boot model downloads: ASR (`Wyoming` → `core-whisper:10300`) and TTS (`Wyoming` → `core-piper:10200`) are provided by Home Assistant's native Wyoming add-ons.
+- All three internal services (`xiaozhi-server`, `dotty-behaviour`, `dotty-bridge`) share one Python 3.12 runtime under `s6-overlay` v3.
+- The dashboard status strip (`/ui/status-strip`) and server card (`/ui/host/server`) actively probe both Wyoming add-ons and warn if either is unreachable or if the configured `wyoming_tts_voice` is missing from `core_piper`.
 
 ## Pointing StackChan at HAOS
 
@@ -45,7 +57,11 @@ esptool --chip esp32s3 -p /dev/cu.usbmodem* --after hard-reset write-flash 0x900
 - **Custom Xiaozhi YAML:** Place `/share/dotty/.config.yaml` to override the generated Xiaozhi configuration. The App logs a warning on startup and validates YAML safely before applying it.
 - **Extra environment variables:** Place `/data/dotty/.env.extra` inside App data to append custom environment variables.
   - **Scheduled bedtime & naptime:** `dotty-behaviour` defaults to privacy sleep during **20:00–08:00** (bedtime) and **14:00–15:00** (naptime) in your configured `tz_name`, returning to sleep after 15 minutes of idle if woken mid-window, and waking silently at window end. Override via `/data/dotty/.env.extra` with `SLEEP_SCHEDULE_ENABLED` (`1`/`0`), `SLEEP_SCHEDULE_WINDOWS` (comma-separated 24h `HH:MM-HH:MM`), `SLEEP_SCHEDULE_WAKE_IDLE_SEC` (default `900`), and `SLEEP_SCHEDULE_TICK_SEC` (default `30`).
-- **Live git sync (`repo_url`):** Defaults to `https://github.com/jcdietrich/dotty-stackchan` to fetch the latest code into `/app` on every restart (including `fetch_models.sh` updates). Boot fails open to pre-baked code if offline or unreachable.
+- **Live git sync (`repo_url`):** Defaults to empty (`""`) so the App boots deterministically from the image's pre-baked code. Set `repo_url` to a GitHub repository URL only if you intentionally want startup `git pull` overrides.
+
+## Upgrading from v0.1.x
+
+Deprecated v0.1.x options (`asr_module`, `tts_module`, `piper_voice`, `tts_openai_*`, `whisper_compute_type`) remain accepted in `config.yaml` as optional strings so Home Assistant Supervisor migrates existing installations cleanly. On startup, `options_to_config.py` automatically coerces legacy ASR/TTS values to `Wyoming` and logs a notice.
 
 ## Security & Network Notes
 

@@ -128,14 +128,11 @@ def _build_xiaozhi_config(
     *,
     host_ip: str,
     tz_offset: int,
-    asr_module: str,
     wyoming_asr_host: str,
     wyoming_asr_port: int,
-    tts_module: str,
-    piper_voice: str,
-    tts_openai_url: str,
-    tts_openai_voice: str,
-    tts_openai_model: str,
+    wyoming_tts_host: str,
+    wyoming_tts_port: int,
+    wyoming_tts_voice: str,
     llm_url: str,
     llm_api_key: str,
     llm_model: str,
@@ -157,42 +154,24 @@ def _build_xiaozhi_config(
         "delete_audio": True,
         "end_prompt": {"enable": False},
         "selected_module": {
-            "VAD": "SileroVAD",
-            "ASR": asr_module,
+            "VAD": "SileroOnnx",
+            "ASR": "Wyoming",
             "LLM": "OpenAICompat",
-            "TTS": tts_module,
+            "TTS": "Wyoming",
             "Memory": "nomem",
             "Intent": "nointent",
         },
         "VAD": {
-            "SileroVAD": {
-                "type": "silero",
+            "SileroOnnx": {
+                "type": "silero_onnx",
                 "threshold": 0.5,
                 "threshold_low": 0.3,
-                "model_dir": "models/snakers4_silero-vad",
+                "model_dir": "models/silero-vad",
                 "min_silence_duration_ms": 600,
                 "min_speech_duration_ms": 250,
             }
         },
         "ASR": {
-            "FunASR": {
-                "type": "fun_local",
-                "model_dir": "models/SenseVoiceSmall",
-                "output_dir": "tmp/",
-                "language": "en",
-            },
-            "WhisperLocal": {
-                "type": "whisper_local",
-                "model_dir": "models/whisper-small.en-ct2",
-                "output_dir": "tmp/",
-                "language": "en",
-                "model_size": "small.en",
-                "device": "cpu",
-                "compute_type": "int8",
-                "beam_size": 1,
-                "cpu_threads": 0,
-                "initial_prompt": None,
-            },
             "Wyoming": {
                 "type": "wyoming_asr",
                 "host": wyoming_asr_host,
@@ -202,30 +181,11 @@ def _build_xiaozhi_config(
             },
         },
         "TTS": {
-            "EdgeTTS": {
-                "type": "edge",
-                "voice": "en-AU-WilliamNeural",
-                "output_dir": "tmp/",
-            },
-            "StreamingEdgeTTS": {
-                "type": "edge_stream",
-                "voice": "en-AU-WilliamNeural",
-                "output_dir": "tmp/",
-            },
-            "LocalPiper": {
-                "type": "piper_local",
-                "voice": piper_voice,
-                "model_path": f"/opt/xiaozhi-esp32-server/models/piper/{piper_voice}.onnx",
-                "config_path": f"/opt/xiaozhi-esp32-server/models/piper/{piper_voice}.onnx.json",
-                "output_dir": "tmp/",
-            },
-            "OpenaiCompatTTS": {
-                "type": "openai",
-                "api_url": tts_openai_url or "http://127.0.0.1:8002/v1/audio/speech",
-                "api_key": "sk-not-needed",
-                "voice": tts_openai_voice or "fable",
-                "model": tts_openai_model or "tts-1-hd",
-                "format": "mp3",
+            "Wyoming": {
+                "type": "wyoming_tts",
+                "host": wyoming_tts_host,
+                "port": wyoming_tts_port,
+                "voice": wyoming_tts_voice,
                 "output_dir": "tmp/",
             },
         },
@@ -271,9 +231,21 @@ def convert_options(
         )
         host_ip = "127.0.0.1"
 
-    asr_module = str(options.get("asr_module") or "FunASR").strip()
-    if asr_module not in ("FunASR", "WhisperLocal", "Wyoming"):
-        asr_module = "FunASR"
+    legacy_asr = str(options.get("asr_module") or "").strip()
+    if legacy_asr and legacy_asr != "Wyoming":
+        print(
+            f"WARNING: Legacy asr_module={legacy_asr!r} is deprecated in v0.2.0; "
+            "coercing to Wyoming (core-whisper).",
+            file=sys.stderr,
+        )
+    legacy_tts = str(options.get("tts_module") or "").strip()
+    if legacy_tts and legacy_tts != "Wyoming":
+        print(
+            f"WARNING: Legacy tts_module={legacy_tts!r} is deprecated in v0.2.0; "
+            "coercing to Wyoming (core-piper).",
+            file=sys.stderr,
+        )
+
     wyoming_asr_host = str(options.get("wyoming_asr_host") or "core-whisper").strip() or "core-whisper"
     try:
         wyoming_asr_port = int(options.get("wyoming_asr_port") or 10300)
@@ -282,21 +254,24 @@ def convert_options(
     except (TypeError, ValueError):
         wyoming_asr_port = 10300
 
-    tts_module = str(options.get("tts_module") or "LocalPiper").strip()
-    if tts_module not in ("LocalPiper", "OpenaiCompatTTS", "EdgeTTS", "StreamingEdgeTTS"):
-        tts_module = "LocalPiper"
+    wyoming_tts_host = str(options.get("wyoming_tts_host") or "core-piper").strip() or "core-piper"
+    try:
+        wyoming_tts_port = int(options.get("wyoming_tts_port") or 10200)
+        if not (1 <= wyoming_tts_port <= 65535):
+            wyoming_tts_port = 10200
+    except (TypeError, ValueError):
+        wyoming_tts_port = 10200
 
-    piper_voice = str(options.get("piper_voice") or DEFAULT_PIPER_VOICE).strip()
-    if not _PIPER_VOICE_RE.match(piper_voice):
+    wyoming_tts_voice = (
+        str(options.get("wyoming_tts_voice") or options.get("piper_voice") or DEFAULT_PIPER_VOICE).strip()
+        or DEFAULT_PIPER_VOICE
+    )
+    if not _PIPER_VOICE_RE.match(wyoming_tts_voice):
         print(
-            f"WARNING: Invalid piper_voice {piper_voice!r}; falling back to {DEFAULT_PIPER_VOICE}",
+            f"WARNING: Invalid wyoming_tts_voice {wyoming_tts_voice!r}; falling back to {DEFAULT_PIPER_VOICE}",
             file=sys.stderr,
         )
-        piper_voice = DEFAULT_PIPER_VOICE
-
-    tts_openai_url = str(options.get("tts_openai_url") or "").strip()
-    tts_openai_voice = str(options.get("tts_openai_voice") or "fable").strip()
-    tts_openai_model = str(options.get("tts_openai_model") or "tts-1-hd").strip()
+        wyoming_tts_voice = DEFAULT_PIPER_VOICE
 
     llm_url = str(options.get("llm_url") or f"http://{host_ip}:11434/v1").strip()
     llm_api_key = str(options.get("llm_api_key") or "").strip()
@@ -352,9 +327,13 @@ def convert_options(
         "DOTTY_ADMIN_TOKEN": admin_token,
         "DOTTY_CSRF_SECRET": csrf_secret,
         "DOTTY_REPO_URL": repo_url,
-        "DOTTY_ASR_MODULE": asr_module,
-        "DOTTY_TTS_MODULE": tts_module,
-        "DOTTY_PIPER_VOICE": piper_voice,
+        "DOTTY_ASR_MODULE": "Wyoming",
+        "DOTTY_TTS_MODULE": "Wyoming",
+        "WYOMING_ASR_HOST": wyoming_asr_host,
+        "WYOMING_ASR_PORT": str(wyoming_asr_port),
+        "WYOMING_TTS_HOST": wyoming_tts_host,
+        "WYOMING_TTS_PORT": str(wyoming_tts_port),
+        "WYOMING_TTS_VOICE": wyoming_tts_voice,
         "PERSONA": Path(persona).stem,
         "NARRATIVE_LLM_URL": narrative_llm_url,
         "NARRATIVE_MODEL": narrative_model,
@@ -417,14 +396,11 @@ def convert_options(
         cfg_dict = _build_xiaozhi_config(
             host_ip=host_ip,
             tz_offset=tz_offset,
-            asr_module=asr_module,
             wyoming_asr_host=wyoming_asr_host,
             wyoming_asr_port=wyoming_asr_port,
-            tts_module=tts_module,
-            piper_voice=piper_voice,
-            tts_openai_url=tts_openai_url,
-            tts_openai_voice=tts_openai_voice,
-            tts_openai_model=tts_openai_model,
+            wyoming_tts_host=wyoming_tts_host,
+            wyoming_tts_port=wyoming_tts_port,
+            wyoming_tts_voice=wyoming_tts_voice,
             llm_url=llm_url,
             llm_api_key=llm_api_key,
             llm_model=llm_model,

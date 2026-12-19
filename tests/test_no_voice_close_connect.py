@@ -62,7 +62,6 @@ def _load_rah(rel_path: str, mod_name: str):
 
 
 _MODULES = [
-    ("root", _load_rah("receiveAudioHandle.py", "rah_root_idle_close_test")),
     (
         "xiaozhi_patch",
         _load_rah(

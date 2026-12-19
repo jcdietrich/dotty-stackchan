@@ -40,7 +40,10 @@ def test_source_build_uses_the_pinned_dotty_firmware_fork() -> None:
     setup = (ROOT / "SETUP.md").read_text(encoding="utf-8")
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
 
-    assert "github.com/BrettKinny/StackChan.git" in gitmodules
+    assert (
+        "github.com/jcdietrich/StackChan.git" in gitmodules
+        or "github.com/BrettKinny/StackChan.git" in gitmodules
+    )
     assert "git clone --recursive https://github.com/BrettKinny/dotty-stackchan.git" in setup
     assert "cd dotty-stackchan/firmware/firmware" in setup
     assert "git clone https://github.com/m5stack/StackChan.git" not in setup
@@ -85,6 +88,8 @@ def test_current_docs_do_not_claim_the_firmware_submodule_lacks_state_manager() 
 def test_compatibility_doc_matches_the_current_public_contract() -> None:
     compatibility = (ROOT / "COMPATIBILITY.md").read_text(encoding="utf-8")
     assert "`fw-v1.3.5`" in compatibility
-    assert "the seven `dotty-pi-ext` voice tools" in compatibility
+    assert "Dotty HAOS App" in compatibility
+    assert "core_whisper" in compatibility
+    assert "core_piper" in compatibility
     assert "No formal versioning is adopted yet" not in compatibility
     assert "scripts/backup.sh" not in compatibility

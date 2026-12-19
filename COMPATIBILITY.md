@@ -3,8 +3,9 @@
 ## What this document covers
 
 This document defines the contract between the StackChan firmware and the
-server-side components: xiaozhi-esp32-server, the `dotty-pi` agent container,
-dotty-behaviour, and the `bridge.py` dashboard service. It describes what each
+Home Assistant OS Dotty App (`hassio/dotty/`): `xiaozhi-esp32-server`,
+`dotty-behaviour`, and the `bridge.py` dashboard service, plus the Home Assistant
+Wyoming add-ons (`core_whisper` and `core_piper`). It describes what each
 component exposes, what counts as a breaking change, and how to upgrade safely.
 
 For protocol wire formats see `docs/protocols.md`.
@@ -14,10 +15,10 @@ For protocol wire formats see `docs/protocols.md`.
 | Component | Current Version | Protocol / Interface | Breaking Change Policy |
 |---|---|---|---|
 | StackChan firmware (`BrettKinny/StackChan@dotty`) | `fw-v1.3.5` release; submodule `c074907` | Xiaozhi WebSocket protocol, MCP over WS (JSON-RPC 2.0), StateManager event contract | Build the pinned submodule; do not substitute the official upstream tree or OTA-update without coordinated verification |
-| xiaozhi-esp32-server (local build) | `xiaozhi-esp32-server-piper:local` | Custom LLM provider API, `.config.yaml` schema, Xiaozhi WS server | Rebuild image only after checking upstream changelog for provider API or config schema changes |
-| dotty-pi (pi agent) | `dotty-pi:0.1.0` | pi RPC (JSONL over stdio), the seven `dotty-pi-ext` voice tools | Pin the image tag; pi-version or model changes need end-to-end cutover testing |
-| dotty-behaviour | `dotty-behaviour:0.1.0` | HTTP API (`/api/perception/*`, `/api/vision/*`, `/api/audio/*`, `/health`) | Endpoint signatures stable; perception event-schema changes require firmware + xiaozhi review |
-| bridge.py (dashboard) | `dotty-bridge:0.1.0` image from repo HEAD | `/ui` dashboard, `/admin/*`, `/health` | Dashboard/admin service only post-#36; admin route changes require updating dashboard callers |
+| Dotty HAOS App (`hassio/dotty/`) | `0.2.0` (`python:3.12-slim` base + `xiaozhi-esp32-server v0.9.3`) | Xiaozhi WS/OTA/Admin, `SileroOnnx` VAD, Wyoming ASR/TTS clients, `OpenAICompat` LLM | Keep `hassio/dotty/app/` synced with `scripts/sync-haos.sh`; test HAOS option migration |
+| Home Assistant Wyoming add-ons | `core_whisper` (`:10300`), `core_piper` (`:10200`) | Wyoming TCP protocol (`describe`, `transcribe`, `synthesize`) | Dotty requires both add-ons running on the HAOS internal network |
+| dotty-behaviour | Bundled in Dotty HAOS App | HTTP API (`/api/perception/*`, `/api/vision/*`, `/api/audio/*`, `/health`) | Endpoint signatures stable; perception event-schema changes require firmware + xiaozhi review |
+| bridge.py (dashboard) | Bundled in Dotty HAOS App | `/ui` dashboard (HA Ingress), `/admin/*`, `/health` | Admin route changes require updating dashboard callers |
 
 The public `fw-v1.3.5` superproject tag (2026-10-29) is the current
 coordinated release pointer. It pins firmware submodule `c074907` and the
@@ -43,8 +44,8 @@ Any of the following require coordinated updates across components:
   keys, renamed sections, removed defaults).
 - **dotty-behaviour HTTP API** -- changes to request/response shapes on
   `/api/perception/*`, `/api/vision/*`, or `/api/audio/*`.
-- **pi RPC** -- changes to the JSONL message shapes exchanged between
-  `PiClient` and the `dotty-pi` agent.
+- **Wyoming protocol** -- changes to the Wyoming ASR/TTS event contract between
+  Dotty and Home Assistant's `core_whisper` / `core_piper` add-ons.
 
 ## Versioning strategy
 

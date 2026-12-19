@@ -7,13 +7,10 @@ description: Single-host architecture and message flow for the self-hosted voice
 
 ## TL;DR
 
-- Two hosts: **robot** (StackChan on your desk) and a **single Docker host** (`<XIAOZHI_HOST>`) that runs all four server-side services.
-- Audio goes robot → xiaozhi-server → (text) → dotty-pi → (response text) → xiaozhi-server → (audio) → robot. The Docker host never sends audio to the robot — xiaozhi-server handles that.
-- The default voice provider is **`PiVoiceLLM`**, selected via `selected_module.LLM` in `.config.yaml`. One documented alternate exists (`OpenAICompat`) — see [llm-backends.md](./llm-backends.md).
-- Everything is LAN-local **except** cloud-routed LLM calls (smart-mode, VLM, audio caption). EdgeTTS is cloud when selected; Piper is fully local. Setting `DOTTY_LOCAL_ONLY=1` on dotty-behaviour makes that fail closed: any VLM, audio-caption or narrative URL that is not on the LAN is disabled at startup, and weather and calendar fetches are switched off.
-- The robot speaks the **Xiaozhi WebSocket protocol** (see [protocols.md](./protocols.md)). It has no knowledge of the services running on the Docker host.
-
-> **Cutover note (2026-05-19, issue #36):** The stack previously ran on three hosts — a separate ZeroClaw host (Raspberry Pi) ran the ZeroClaw Rust agent + a FastAPI bridge under systemd. That host has been retired. The brain is now the `dotty-pi` container; the voice provider is `PiVoiceLLM`. See [cutover-behaviour.md](./cutover-behaviour.md) for the historical runbook.
+- Two hosts: **robot** (StackChan on your desk) and a **Home Assistant OS host** running the **Dotty StackChan** App (`hassio/dotty/`) alongside Home Assistant's native **Whisper** (`core_whisper`) and **Piper** (`core_piper`) Wyoming add-ons.
+- Audio goes robot → `xiaozhi-esp32-server` (`SileroOnnx` VAD) → `core-whisper:10300` (Wyoming ASR) → `OpenAICompat` LLM → `core-piper:10200` (Wyoming TTS) → robot.
+- Everything is LAN-local **except** any cloud-routed LLM / VLM endpoint you configure. Setting `DOTTY_LOCAL_ONLY=1` on `dotty-behaviour` makes that fail closed.
+- The robot speaks the **Xiaozhi WebSocket protocol** (see [protocols.md](./protocols.md)). It has no knowledge of the services running on HAOS.
 
 ## Topology
 
@@ -122,7 +119,7 @@ sequenceDiagram
     BH-->>PI: latest cached vision description
 ```
 
-The seven voice tools in `dotty-pi-ext`: `memory_lookup`, `recall_person`, `remember`, `remember_person`, `think_hard`, `take_photo`, `play_song`. See [brain.md](./brain.md) for the full tool catalogue.
+Voice turns route through `OpenAICompat` to the configured LLM endpoint (e.g. Sweetheart Core's `DottyFSMAgent` or any OpenAI-compatible API). Vision requests route through `dotty-behaviour`'s `/api/vision/explain`.
 
 ## Why this shape
 
@@ -257,10 +254,9 @@ Volume mounts (xiaozhi-server) are listed in [quickstart.md](./quickstart.md#dep
 ## See also
 
 - [hardware.md](./hardware.md) — what the robot actually is.
-- [voice-pipeline.md](./voice-pipeline.md) — what xiaozhi-server runs.
-- [brain.md](./brain.md) — the pi agent, model matrix, and dotty-pi-ext tools.
-- [protocols.md](./protocols.md) — what's on the wire (pi RPC mode, `/api/perception/event`).
-- [quickstart.md](./quickstart.md) — deployment placeholders, volume mounts, common ops.
-- [llm-backends.md](./llm-backends.md) — choosing between PiVoiceLLM and OpenAICompat.
+- [voice-pipeline.md](./voice-pipeline.md) — SileroOnnx VAD + Wyoming Whisper/Piper pipeline.
+- [protocols.md](./protocols.md) — what's on the wire (Xiaozhi WS, MCP-over-WS, `/api/perception/event`).
+- [quickstart.md](./quickstart.md) — HAOS setup and common operations.
+- [../hassio/dotty/DOCS.md](../hassio/dotty/DOCS.md) — Home Assistant App options and overrides.
 
 Last verified: 2026-05-22.

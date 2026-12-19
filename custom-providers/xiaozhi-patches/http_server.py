@@ -55,10 +55,8 @@ def _spawn(coro, *, name: str | None = None):
 # Override with DOTTY_PLAY_ASSET_ROOTS (os.pathsep-separated absolute paths).
 import os as _os_mod
 
-# MIDI is rendered server-side (fluidsynth, as dance mode does); the firmware
-# only ever receives Opus frames, so it needs no MIDI support of its own.
-_MIDI_EXT = {".mid", ".midi"}
-_ASSET_OK_EXT = {".opus", ".ogg", ".wav", ".mp3"} | _MIDI_EXT
+# Pre-rendered audio only (MIDI/fluidsynth synthesis retired in slim HAOS runtime).
+_ASSET_OK_EXT = {".opus", ".ogg", ".wav", ".mp3"}
 _DEFAULT_ASSET_ROOTS = (
     "/opt/xiaozhi-esp32-server/config/assets",
     "/var/lib/dotty-behaviour/assets",
@@ -570,9 +568,6 @@ class SimpleHttpServer:
 
         async def _dispatch() -> None:
             import json as _json
-            import numpy as _np
-            from math import gcd as _gcd
-            from scipy import signal as _sp_sig
             from pydub import AudioSegment as _AS
             from core.utils import opus_encoder_utils as _oeu
 
@@ -582,21 +577,18 @@ class SimpleHttpServer:
                 kw: dict = {"parameters": ["-nostdin"]}
                 if fmt:
                     kw["format"] = fmt
-                audio = _AS.from_file(asset_path, **kw).set_channels(1).set_sample_width(2)
-                src_rate = audio.frame_rate
-                pcm = _np.frombuffer(audio.raw_data, dtype=_np.int16)
                 tgt = conn.sample_rate
-                if src_rate != tgt:
-                    g = _gcd(src_rate, tgt)
-                    pcm = _sp_sig.resample_poly(
-                        pcm.astype(_np.float32), tgt // g, src_rate // g
-                    )
-                    pcm = _np.clip(pcm, -32768, 32767).astype(_np.int16)
+                audio = (
+                    _AS.from_file(asset_path, **kw)
+                    .set_channels(1)
+                    .set_sample_width(2)
+                    .set_frame_rate(tgt)
+                )
+                raw = audio.raw_data
                 enc = _oeu.OpusEncoderUtils(
                     sample_rate=tgt, channels=1, frame_size_ms=60
                 )
                 fsz = int(tgt * 60 / 1000) * 2
-                raw = pcm.tobytes()
                 pkts: list = []
 
                 def _collect(b: bytes) -> None:
@@ -616,13 +608,7 @@ class SimpleHttpServer:
                 return pkts
 
             try:
-                if _os.path.splitext(asset_path)[1].lower() in _MIDI_EXT:
-                    # ffmpeg cannot decode MIDI; reuse dance mode's
-                    # fluidsynth renderer (cached by path + mtime + rate).
-                    from core.handle.receiveAudioHandle import _encode_midi_to_opus
-                    pkts = await _encode_midi_to_opus(asset_path, conn.sample_rate)
-                else:
-                    pkts = await asyncio.get_running_loop().run_in_executor(None, _decode)
+                pkts = await asyncio.get_running_loop().run_in_executor(None, _decode)
             except Exception as exc:
                 self.logger.bind(tag=TAG).warning(
                     f"play-asset decode failed {asset_path!r}: {exc}"

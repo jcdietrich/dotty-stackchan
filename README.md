@@ -15,9 +15,9 @@
 
 > **Status:** a hobby project with one maintainer, built with heavy AI assistance ([AI_TRANSPARENCY.md](./AI_TRANSPARENCY.md)). It runs end to end on the maintainer's own robot and server, but nobody has verified it on anyone else's hardware yet, and config can still change between releases. Known problems are in the [issue tracker](https://github.com/BrettKinny/dotty-stackchan/issues); bug reports and "this didn't work for me" issues are welcome.
 
-Dotty is a fully self-hosted voice stack for the M5Stack StackChan desktop robot. Open-source firmware runs on the robot, [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) handles voice I/O, and a local **pi** coding agent is the brain. ASR, TTS and session state all run on your own hardware. The LLM is pluggable. The shipped default runs a small, fast model for plain conversation and hands hard questions to a more capable one, with [llama-swap](./docs/cookbook/llama-swap-concurrent-models.md) as the recommended local backend. [Ollama](./docs/cookbook/run-fully-local.md) is the simpler single-binary option, or you can point it at OpenRouter or any OpenAI-compatible API if you'd rather use the cloud.
+Dotty is a Home Assistant OS-native voice and behaviour stack for the M5Stack StackChan desktop robot. Open-source firmware runs on the robot, and a single slim Home Assistant App (`hassio/dotty/`) bundles [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server), `dotty-behaviour`, and the `bridge.py` admin dashboard (served via Home Assistant Ingress). Speech-to-text and text-to-speech are offloaded to Home Assistant's native **Whisper** (`core_whisper`) and **Piper** (`core_piper`) Wyoming add-ons, while the LLM is pluggable via any OpenAI-compatible API (e.g. Sweetheart Core, Ollama, or OpenRouter).
 
-Out of the box, Dotty runs in **Kid Mode**. The persona and the Kid Mode rules in pi's system prompt steer replies toward age-appropriate topics, and a blocked-words filter replaces a matching LLM reply before it is spoken. The filter is a backstop that can be bypassed, not a safety guarantee or a substitute for supervision. Turn Kid Mode off for a general-purpose assistant.
+Out of the box, Dotty runs in **Kid Mode**. The persona and Kid Mode rules steer replies toward age-appropriate topics, and a blocked-words filter replaces a matching LLM reply before it is spoken. The filter is a backstop that can be bypassed, not a safety guarantee or a substitute for supervision. Turn Kid Mode off for a general-purpose assistant.
 
 ## Why I built this
 
@@ -33,18 +33,16 @@ Full policy: [`AI_TRANSPARENCY.md`](./AI_TRANSPARENCY.md).
 
 ## Features
 
-- **Kid Mode (on by default):** age-appropriate replies through the persona and the Kid Mode rules in pi's system prompt, backed by a blocked-words filter on every LLM voice reply ([#157](https://github.com/BrettKinny/dotty-stackchan/issues/157)). If the filter itself fails, the reply is replaced rather than spoken. Speech the server pushes directly (the proactive greeter, admin `say`) does not pass through the filter. It can still be bypassed and is not a substitute for supervision. See [`docs/kid-mode.md`](./docs/kid-mode.md).
-- **Local ASR:** FunASR SenseVoiceSmall by default, with no cloud transcription. WhisperLocal is picked automatically on GPU hosts and handles kids' voices better; SenseVoiceOnnx is a lighter option for low-RAM hosts.
-- **Local or cloud TTS:** Piper (offline) or EdgeTTS (cloud), switched with a config change.
-- **Streaming replies:** the voice provider streams the model's reply into TTS sentence by sentence, so Dotty starts talking before the whole answer is written.
+- **Kid Mode (on by default):** age-appropriate replies through the persona and Kid Mode rules, backed by a blocked-words filter on every LLM voice reply ([#157](https://github.com/BrettKinny/dotty-stackchan/issues/157)). If the filter itself fails, the reply is replaced rather than spoken. Speech the server pushes directly (the proactive greeter, admin `say`) does not pass through the filter. It can still be bypassed and is not a substitute for supervision. See [`docs/kid-mode.md`](./docs/kid-mode.md).
+- **Wyoming ASR & TTS offload:** Reuses Home Assistant's native **Whisper** (`core_whisper`) and **Piper** (`core_piper`) add-ons over the internal HAOS network, with baked-in ONNX Runtime SileroVAD (`SileroOnnx`) and zero PyTorch inside the Dotty container.
+- **Streaming replies:** the voice provider streams the model's reply into Wyoming Piper sentence by sentence, so Dotty starts talking before the whole answer is written.
 - **Face expressions:** every reply starts with an emoji that the firmware turns into a face (smile, laugh, sad, surprise, thinking, angry, love, sleepy, neutral). The server makes sure each reply leads with exactly one face the firmware supports.
-- **Voice tools:** mid-conversation, the pi agent can remember things and people and look them up later, pass a hard question to a bigger model, take a photo and describe it, and play a song.
 - **States, toggles and LEDs:** six states (`idle / talk / story_time / security / sleep / dance`) plus two independent toggles (`kid_mode`, `smart_mode`), all owned by the firmware StateManager and shown on the 12-pixel LED ring. See [`docs/modes.md`](./docs/modes.md).
 - **Privacy sleep:** in `sleep`, the firmware turns off face detection, voice processing and wake-word detection. Only a head touch or an explicit dashboard state change wakes it, not a face or a voice. This stops the normal camera and microphone paths; it is not a hardware power cut.
 - **Scheduled bedtime & naptime:** by default, `dotty-behaviour`'s `SleepScheduler` puts Dotty into privacy `sleep` during bedtime (**20:00–08:00**) and naptime (**14:00–15:00**) local time once quiet `idle` (never interrupting active conversation, stories, dancing, or security). If explicitly woken mid-window, Dotty stays awake while active and returns to `sleep` after 15 minutes of idle; at window end, Dotty wakes silently to `idle`. Configurable via `SLEEP_SCHEDULE_*` env vars (see [`docs/modes.md`](./docs/modes.md#scheduled-bedtime--naptime)).
-- **Vision:** the robot's camera can take a photo for a vision model to describe. The default is a cloud API (OpenRouter); to keep frames on your LAN, see [Keeping vision and audio on the LAN](./docs/brain.md#keeping-vision-and-audio-on-the-lan).
+- **Vision:** the robot's camera can take a photo for a vision model to describe via `dotty-behaviour`'s `/api/vision/explain` endpoint (configurable for local or cloud OpenAI-compatible vision endpoints).
 - **Calendar context:** optional calendar integration adds upcoming events to the conversation.
-- **Hackable:** every seam can be swapped: LLM, TTS, ASR, agent framework. Fork it, rip out what you don't want, wire in your own.
+- **Hackable:** every seam can be swapped: LLM endpoint, Wyoming ASR/TTS host & voice, persona, dances, and songs.
 
 ## States, Toggles & LEDs
 
@@ -82,38 +80,35 @@ The dashboard is served at `http://<XIAOZHI_HOST>:8081/ui`. It shows host status
 ## Reference deployment
 
 - **Hardware:** M5Stack StackChan (CoreS3 + servo kit), running firmware built from the [`BrettKinny/StackChan`](https://github.com/BrettKinny/StackChan) fork of `m5stack/StackChan`.
-- **Brain:** a **pi** coding agent in the `dotty-pi` container. It runs `qwen3.5:4b` on local [llama-swap](./docs/cookbook/llama-swap-concurrent-models.md) for the conversation and passes hard questions to `qwen3.6:27b-think` (also on llama-swap) through its `think_hard` tool. xiaozhi-server's `PiVoiceLLM` provider hands each voice turn to the agent. See [`docs/brain.md`](./docs/brain.md).
-- **Voice I/O:** xiaozhi-esp32-server in Docker (any Linux Docker host).
+- **Host:** Home Assistant OS running the **Dotty StackChan** App (`hassio/dotty/`, `amd64` + `aarch64`) alongside Home Assistant's **Whisper** (`core_whisper`) and **Piper** (`core_piper`) add-ons.
+- **LLM:** Any OpenAI-compatible endpoint configured in the App options (e.g. Sweetheart Core, Ollama, or OpenRouter).
 
 ## What runs where
 
 | Component | Host | Notes |
 |---|---|---|
 | StackChan (device) | ESP32-S3 on the desk | Firmware from the `BrettKinny/StackChan` fork (see `SETUP.md`) |
-| xiaozhi-esp32-server | server (`<XIAOZHI_HOST>`) | Docker: voice I/O, ports 8000 and 8003 |
-| dotty-pi | server (`<XIAOZHI_HOST>`) | Docker: the pi agent, Dotty's brain |
-| dotty-behaviour | server (`<XIAOZHI_HOST>`) | Docker, FastAPI: perception, ambient behaviour, vision, greeter; port 8090 |
-| dashboard service | server (`<XIAOZHI_HOST>`) | Docker, FastAPI: the admin dashboard (`bridge.py`); port 8081 |
-| Admin workstation | any LAN box | Development and `ssh` only |
+| Dotty StackChan App | Home Assistant OS | Single `python:3.12-slim` container: `xiaozhi-esp32-server` (:8000/:8003), `dotty-behaviour` (:8090), `bridge.py` dashboard (HA Ingress) |
+| Whisper (`core_whisper`) | Home Assistant OS | Native HA Wyoming ASR add-on (`core-whisper:10300`) |
+| Piper (`core_piper`) | Home Assistant OS | Native HA Wyoming TTS add-on (`core-piper:10200`) |
+| Admin workstation | any LAN box | Firmware builds/flashing and local unit tests |
 
 ## Get it running
 
-The stack is the robot plus four server-side pieces: xiaozhi-server (voice I/O), `dotty-pi` (the pi agent brain), `dotty-behaviour` (perception, ambient behaviour and the greeter) and the admin dashboard. All four run as Docker containers on one host, next to a local model backend ([llama-swap](./docs/cookbook/llama-swap-concurrent-models.md), or [Ollama](./docs/cookbook/run-fully-local.md) for the simpler single-binary option).
+This repository is a **Home Assistant App repository** (multi-arch `amd64` + `aarch64`):
+
+1. Install and start Home Assistant's official **Whisper** (`core_whisper`) and **Piper** (`core_piper`) add-ons.
+2. *(Optional)* Stage Dotty's custom `en_US-bobby-medium` Piper voice into `/share/piper/` with `python3 scripts/stage-haos-piper-voice.py --dest /share/piper` and restart `core_piper`.
+3. In Home Assistant, open **Settings → Apps → App Store → Repositories** and add `https://github.com/jcdietrich/dotty-stackchan`.
+4. Install **Dotty StackChan**, configure `host_ip` (HAOS LAN IP reachable by StackChan WiFi), `llm_url`, `llm_model`, and `llm_api_key`, and start the App.
+5. Full HAOS setup, `/share/dotty/` overrides, and network notes live in [`hassio/dotty/DOCS.md`](./hassio/dotty/DOCS.md).
 
 Then:
 
-- [`docs/quickstart.md`](./docs/quickstart.md): the 15-minute happy path from flashing to a first conversation, with the placeholder table, deployment layout, endpoints, reboot survival and common ops snippets.
+- [`docs/quickstart.md`](./docs/quickstart.md): from flashing StackChan to your first voice turn on HAOS.
 - [`docs/troubleshooting.md`](./docs/troubleshooting.md): look up a symptom to find common (and obscure) failures.
 
-### Home Assistant OS (App)
-
-This repository is also a **Home Assistant App repository** (multi-arch `amd64` + `aarch64`, bundling `xiaozhi-esp32-server`, `dotty-behaviour`, and the `bridge.py` dashboard via HA Ingress without `dotty-pi`):
-
-1. In Home Assistant, open **Settings → Apps → App Store → Repositories** and add `https://github.com/jcdietrich/dotty-stackchan`.
-2. Install **Dotty StackChan**, set `host_ip` (LAN IP reachable by StackChan WiFi) and `llm_url`, and start the App.
-3. Full HAOS setup, model provisioning, `/share/dotty/` overrides, and network notes live in [`hassio/dotty/DOCS.md`](./hassio/dotty/DOCS.md).
-
-This repository also ships an independent Home Assistant App, **Jane MQTT Camera Bridge** ([`hassio/jane-camera-bridge/`](./hassio/jane-camera-bridge/)), which gives Jane bi-directional MQTT PTZ control, on-demand stills, and throttled motion/person stills over Home Assistant Tapo cameras with **zero dependency on Dotty**. See [`hassio/jane-camera-bridge/DOCS.md`](./hassio/jane-camera-bridge/DOCS.md) and [`hassio/jane-camera-bridge/README.md`](./hassio/jane-camera-bridge/README.md) for HAOS and standalone Docker setup.
+This repository also ships an independent Home Assistant App, **Jane MQTT Camera Bridge** ([`hassio/jane-camera-bridge/`](./hassio/jane-camera-bridge/)), which gives Jane bi-directional MQTT PTZ control, on-demand stills, and throttled motion/person stills over Home Assistant Tapo cameras with **zero dependency on Dotty**. See [`hassio/jane-camera-bridge/DOCS.md`](./hassio/jane-camera-bridge/DOCS.md) and [`hassio/jane-camera-bridge/README.md`](./hassio/jane-camera-bridge/README.md).
 
 ## Support
 
@@ -125,9 +120,8 @@ For what the stack *is* underneath (hardware specs, protocol docs, model facts, 
 
 - [docs/architecture.md](./docs/architecture.md): end-to-end data flow, topology, deployment files, admin surface, perception bus, threat model.
 - [docs/hardware.md](./docs/hardware.md): the M5Stack StackChan body, firmware lineage and on-device MCP tool catalogue.
-- [docs/voice-pipeline.md](./docs/voice-pipeline.md): xiaozhi-esp32-server internals, FunASR/SenseVoice, VAD, TTS.
-- [docs/brain.md](./docs/brain.md): the model matrix, the pi agent runtime, and how voice turns reach it.
-- [docs/protocols.md](./docs/protocols.md): Xiaozhi WS framing, MCP over WS, pi RPC, the dashboard HTTP API, the emotion channel.
+- [docs/voice-pipeline.md](./docs/voice-pipeline.md): xiaozhi-esp32-server internals, SileroOnnx VAD, Wyoming Whisper ASR, and Wyoming Piper TTS.
+- [docs/protocols.md](./docs/protocols.md): Xiaozhi WS framing, MCP over WS, the dashboard HTTP API, the emotion channel.
 - [docs/modes.md](./docs/modes.md): states, the LED contract and the transition diagram, with what has shipped and what is planned.
 - [docs/latent-capabilities.md](./docs/latent-capabilities.md): features upstream supports that we aren't using yet.
 - [docs/references.md](./docs/references.md): upstream URLs, model cards, licences.

@@ -202,7 +202,7 @@ Both `kid_mode` and `smart_mode` are voice-untoggleable — they are guardian-co
 | State | Voice path | Memory? | Tools? |
 |---|---|---|---|
 | `idle` | n/a | n/a | n/a |
-| `talk` | xiaozhi → PiVoiceLLM → dotty-pi | yes (FTS via `memory_lookup` / `remember` tools in dotty-pi-ext) | yes (7-tool dotty-pi-ext catalogue; see [brain.md](./brain.md)) |
+| `talk` | xiaozhi → OpenAICompat → configured LLM backend (e.g. Sweetheart Core) | backend-owned | backend-owned |
 | `story_time` | Phase 7 PENDING — backing path unimplemented | n/a (pending) | n/a (pending) |
 | `security` | Phase 8 PENDING — `SecurityCycle` consumer is scaffolding, no live path | n/a (pending) | n/a (pending) |
 | `sleep` | voice processing and wake-word detection off; no acoustic wake or LLM turn | n/a | n/a |

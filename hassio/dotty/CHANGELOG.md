@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- **Slim HAOS-native runtime:** Rebase `Dockerfile.base` onto `python:3.12-slim` with a single shared Python 3.12 environment (removing PyTorch, FunASR, `faster-whisper`, `piper-tts`, `scipy`, `mido`, `fluidsynth`, `fluid-soundfont-gm`, and the dual Python 3.10/3.12 split).
+- **Wyoming TTS offload:** Add `custom-providers/tts/wyoming_tts.py` to synthesize speech via Home Assistant's `core_piper` add-on (`core-piper:10200`) with pure-stdlib streaming resampling, 60 ms Opus framing, immediate barge-in abort, and explicit missing-voice errors. Add `wyoming_tts_host`, `wyoming_tts_port`, and `wyoming_tts_voice` App options plus `scripts/stage-haos-piper-voice.py` for staging `en_US-bobby-medium` into `/share/piper/`.
+- **ONNX Runtime VAD:** Add `custom-providers/vad/silero_onnx.py` using baked-in `silero_vad.onnx` (`v5.1.2`) without PyTorch.
+- **Dashboard Wyoming health:** Actively probe `core-whisper` and `core-piper` (including voice availability) in `/ui/status-strip` and `/ui/host/server`.
+- **Deterministic image boot:** Default `repo_url` to empty (`""`) and turn `fetch_models.sh` into a no-op notice stub. Legacy v0.1.x ASR/TTS options are preserved as optional fields and coerced to `Wyoming` on startup.
+- **Non-HAOS cleanup:** Remove obsolete standalone Docker Compose stacks, `dotty-pi` / `dotty-pi-ext`, legacy local ASR/TTS providers, MIDI synthesis, and standalone deployment scripts/docs.
+
 ## 0.1.6
 
 - Add `Wyoming` ASR provider (`custom-providers/asr/wyoming_asr.py`) to reuse Home Assistant's `core_whisper` add-on (`core-whisper:10300`) over the Wyoming TCP protocol with zero local ASR model RAM in Dotty. Add `wyoming_asr_host` and `wyoming_asr_port` App options.

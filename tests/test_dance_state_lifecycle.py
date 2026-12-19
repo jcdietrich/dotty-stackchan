@@ -77,7 +77,7 @@ def _container_import_stubs():
 
 with _container_import_stubs():
     _spec = importlib.util.spec_from_file_location(
-        "receive_audio_dance_state_under_test", _ROOT / "receiveAudioHandle.py"
+        "receive_audio_dance_state_under_test", _ROOT / "custom-providers/xiaozhi-patches/receiveAudioHandle.py"
     )
     assert _spec is not None and _spec.loader is not None
     _module = importlib.util.module_from_spec(_spec)

@@ -289,13 +289,12 @@ Response: `{"ok": true}`. dotty-behaviour broadcasts the event to all perception
 | `POST /admin/*` | Admin mutations (toggle, kid-mode, smart-mode, play-asset, etc.) |
 | `GET /health` | Liveness probe; returns `{"ok": true}` |
 
-`POST /api/voice/escalate` is also defined on bridge.py but is non-functional in the current stack — the ZeroClaw voice dispatch layer it depended on was retired in #36, and the only consumer (the Tier1Slim provider) was removed in the 2026-05-29 alignment pass. See [docs/cutover-behaviour.md](./cutover-behaviour.md) for the historical runbook.
+`POST /api/voice/escalate` is also defined on bridge.py but is non-functional in the current stack — the legacy ZeroClaw voice dispatch layer it depended on has been retired.
 
 ## See also
 
 - [hardware.md](./hardware.md) — what emits the device-side frames.
 - [voice-pipeline.md](./voice-pipeline.md) — what xiaozhi-server does between frames.
-- [brain.md](./brain.md) — the dotty-pi agent and its tool set.
 - [architecture.md](./architecture.md#perception-event-bus) — the perception bus consumers.
 - [references.md](./references.md#protocols) — all protocol spec links.
 

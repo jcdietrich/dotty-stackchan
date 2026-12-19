@@ -10,27 +10,22 @@ RUN mkdir -p /var/lib/dotty-behaviour/assets \
     && cp -a /app/dotty-behaviour/assets/. /var/lib/dotty-behaviour/assets/
 
 # Wire Xiaozhi custom providers, patches, personas, songs, and dances via symlinks
-# to /app so optional startup repo_url live-pulls update Xiaozhi automatically
+# to /app (Wyoming ASR/TTS, ONNX SileroVAD, OpenAICompat LLM)
 RUN rm -rf /opt/xiaozhi-esp32-server/core/providers/llm/openai_compat \
-           /opt/xiaozhi-esp32-server/core/providers/llm/pi_voice \
            /opt/xiaozhi-esp32-server/personas \
            /opt/xiaozhi-esp32-server/config/assets/songs \
     && mkdir -p /opt/xiaozhi-esp32-server/core/providers/llm \
                 /opt/xiaozhi-esp32-server/core/providers/tts \
                 /opt/xiaozhi-esp32-server/core/providers/asr \
+                /opt/xiaozhi-esp32-server/core/providers/vad \
                 /opt/xiaozhi-esp32-server/core/handle \
                 /opt/xiaozhi-esp32-server/core/utils \
                 /opt/xiaozhi-esp32-server/core/api \
                 /opt/xiaozhi-esp32-server/config/assets \
     && ln -sfn /app/custom-providers/openai_compat /opt/xiaozhi-esp32-server/core/providers/llm/openai_compat \
-    && ln -sfn /app/custom-providers/pi_voice /opt/xiaozhi-esp32-server/core/providers/llm/pi_voice \
-    && ln -sfn /app/custom-providers/edge_stream/edge_stream.py /opt/xiaozhi-esp32-server/core/providers/tts/edge_stream.py \
-    && ln -sfn /app/custom-providers/piper_local/piper_local.py /opt/xiaozhi-esp32-server/core/providers/tts/piper_local.py \
-    && ln -sfn /app/custom-providers/openai_compat_tts/openai_compat_tts.py /opt/xiaozhi-esp32-server/core/providers/tts/openai_compat_tts.py \
-    && ln -sfn /app/custom-providers/asr/fun_local.py /opt/xiaozhi-esp32-server/core/providers/asr/fun_local.py \
-    && ln -sfn /app/custom-providers/asr/whisper_local.py /opt/xiaozhi-esp32-server/core/providers/asr/whisper_local.py \
-    && ln -sfn /app/custom-providers/asr/sensevoice_onnx.py /opt/xiaozhi-esp32-server/core/providers/asr/sensevoice_onnx.py \
     && ln -sfn /app/custom-providers/asr/wyoming_asr.py /opt/xiaozhi-esp32-server/core/providers/asr/wyoming_asr.py \
+    && ln -sfn /app/custom-providers/tts/wyoming_tts.py /opt/xiaozhi-esp32-server/core/providers/tts/wyoming_tts.py \
+    && ln -sfn /app/custom-providers/vad/silero_onnx.py /opt/xiaozhi-esp32-server/core/providers/vad/silero_onnx.py \
     && ln -sfn /app/custom-providers/textUtils.py /opt/xiaozhi-esp32-server/core/utils/textUtils.py \
     && ln -sfn /app/custom-providers/xiaozhi-patches/device_command.py /opt/xiaozhi-esp32-server/core/utils/device_command.py \
     && ln -sfn /app/custom-providers/xiaozhi-patches/receiveAudioHandle.py /opt/xiaozhi-esp32-server/core/handle/receiveAudioHandle.py \

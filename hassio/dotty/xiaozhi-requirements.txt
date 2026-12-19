@@ -1,0 +1,24 @@
+# Slim runtime dependencies for xiaozhi-esp32-server v0.9.3 on Python 3.12
+# (HAOS Wyoming ASR/TTS + ONNX SileroVAD + OpenAICompat — no PyTorch/FunASR/Piper/scipy/mido).
+aiohttp>=3.10,<4
+aiohttp-cors>=0.7,<1
+aioconsole>=0.8,<1
+beautifulsoup4>=4.12,<5
+cnlunar>=0.2,<1
+httpx>=0.27,<1
+Jinja2>=3.1,<4
+loguru>=0.7,<1
+mcp>=1.6,<3
+numpy>=1.26,<3
+onnxruntime>=1.19,<2
+openai>=1.50,<3
+opuslib-next>=1.1,<2
+ormsgpack>=1.7,<2
+portalocker>=2.10,<4
+psutil>=6.0,<8
+pydub>=0.25,<1
+PyJWT>=2.9,<3
+PyYAML>=6.0,<7
+requests>=2.32,<3
+ruamel.yaml>=0.18,<1
+websockets==14.2

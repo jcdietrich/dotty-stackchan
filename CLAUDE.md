@@ -19,123 +19,102 @@ practice:
 
 ## What This Is
 
-Your self-hosted StackChan robot assistant. A fully self-hosted voice stack for the M5Stack **StackChan** desktop robot. The default persona is "Dotty" (customizable via `make setup`). Voice I/O routes through a self-hosted xiaozhi-esp32-server; the brain is a **pi** coding agent running in the `dotty-pi` container. No cloud AI services — fully self-hosted except for the LLM call (replaceable with local Ollama).
+Your Home Assistant OS-native StackChan robot assistant. A self-hosted voice and behaviour stack for the M5Stack **StackChan** desktop robot, packaged as a single slim Home Assistant App (`hassio/dotty/`). Voice I/O routes through `xiaozhi-esp32-server` using ONNX Runtime SileroVAD (`SileroOnnx`), offloading speech-to-text to Home Assistant's **Whisper** add-on (`core-whisper:10300`) and text-to-speech to Home Assistant's **Piper** add-on (`core-piper:10200`) over the Wyoming protocol.
 
 ## Architecture
 
-The voice path runs through a single LLM provider — `PiVoiceLLM`, selected via `selected_module.LLM` in `data/.config.yaml`. One alternate provider ships as a fallback (`OpenAICompat`). (The former `Tier1Slim` two-tier provider was removed in the 2026-05-29 alignment pass — its tool escalation depended on the retired ZeroClaw bridge.)
+The voice path runs through `OpenAICompat` (pointing at Sweetheart Core or any OpenAI-compatible LLM endpoint), selected via `selected_module.LLM` in the generated Xiaozhi config.
 
 ```
                  StackChan hardware → configured persona
                    │  ESP32-S3, xiaozhi firmware (pinned BrettKinny/StackChan@dotty fork)
                    │  WiFi / WebSocket (Xiaozhi protocol)
                    ▼
-                 xiaozhi-esp32-server (Docker)
-                   ├─ ASR: FunASR SenseVoiceSmall / WhisperLocal (local)
-                   ├─ TTS: LocalPiper; EdgeTTS / StreamingEdgeTTS alternates
-                   └─ LLM: PiVoiceLLM
-                        │  PiClient → `docker exec -i dotty-pi pi --mode rpc …`  (JSONL over stdio)
-                        ▼
-                 dotty-pi container — the pi coding agent (the brain)
-                   ├─ outer loop: qwen3.5:4b on llama-swap
-                   └─ dotty-pi-ext extension → 7 voice tools:
-                        memory_lookup · remember · recall_person · remember_person · think_hard (→ qwen3.6:27b-think) · take_photo · play_song
-                   only TTS-bound text streams back to xiaozhi-server
-
-  Perception + ambient behaviour:  firmware `event` frames → xiaozhi relay → dotty-behaviour (FastAPI, :8090)
-  Admin dashboard:                 bridge.py (FastAPI, :8081, served at /ui)
+                 Dotty StackChan HAOS App (single python:3.12-slim container under s6-overlay)
+                   ├─ xiaozhi-esp32-server (:8000 WS, :8003 OTA/Admin)
+                   │    ├─ VAD: SileroOnnx (baked-in silero_vad.onnx via onnxruntime)
+                   │    ├─ ASR: Wyoming → core-whisper:10300 (HA Whisper add-on)
+                   │    ├─ TTS: Wyoming → core-piper:10200 (HA Piper add-on, e.g. en_US-bobby-medium)
+                   │    └─ LLM: OpenAICompat → Sweetheart Core / Ollama / OpenAI-compatible API
+                   ├─ dotty-behaviour (:8090 — perception, vision, ambient consumers, greeter)
+                   └─ bridge.py (:8081 — admin dashboard served via Home Assistant Ingress at /ui)
 ```
 
-All four server-side services — xiaozhi-server, `dotty-pi`, `dotty-behaviour`, and the `bridge.py` dashboard — run as Docker containers on a single Docker host.
+All three Dotty services run inside one Home Assistant App container on HAOS; ASR and TTS run in Home Assistant's native `core_whisper` and `core_piper` add-ons.
 
-Smart-mode currently flips behaviour but **not** the backend model — the model-swap path was dropped in the #36 cutover and is v2 scope (see `docs/cutover-behaviour.md`).
-
-> **Cutover note:** until the #36 cutover (executed 2026-05-19) the brain was **ZeroClaw**, a Rust AI-agent fronted by a FastAPI bridge on a separate Raspberry Pi. That path — ZeroClaw, the ACP protocol, the `ZeroClawLLM` provider, and the RPi host — has been retired. `bridge.py` survived as the dashboard service; its voice and perception roles moved to `dotty-pi` and `dotty-behaviour`. Historical record: `docs/cutover-behaviour.md`.
-
-See `README.md` for the full visual architecture and message-flow diagrams.
+See `README.md` and `hassio/dotty/DOCS.md` for installation and visual architecture diagrams.
 
 ## Network
 
-- **Admin workstation** (this machine): Development/admin workstation. Runs Claude Code sessions.
-- **Docker host**: runs xiaozhi-esp32-server, `dotty-pi`, `dotty-behaviour`, and the `bridge.py` dashboard — all as containers. Any Linux box with Docker works. Reachable on the LAN (and optionally Tailscale).
-- **StackChan**: On LAN WiFi only (not on Tailnet). Needs LAN IPs for OTA and WebSocket.
-
-SSH access is via Tailscale hostnames. Discover actual Tailscale hostnames at runtime with `tailscale status`.
-
-This repo uses placeholders (`<XIAOZHI_HOST>`, `<XIAOZHI_USER>`, `<XIAOZHI_PATH>`, etc.) everywhere real values would normally appear — see the "Configuring for your environment" section of `README.md` for the full list.
+- **Admin workstation** (this machine): Development/admin workstation. Runs local tests, `ruff`, `scripts/sync-haos.sh`, and firmware builds/flashing.
+- **Home Assistant OS host**: runs the Dotty StackChan App alongside `core_whisper` (`core-whisper:10300`) and `core_piper` (`core-piper:10200`).
+- **StackChan**: On LAN WiFi only. Needs the HAOS LAN IP for OTA (`http://<HAOS_LAN_IP>:8003/xiaozhi/ota/`) and WebSocket (`ws://<HAOS_LAN_IP>:8000/xiaozhi/v1/`).
 
 ## Key Paths
 
-- **xiaozhi-server install dir** (on the Docker host): `<XIAOZHI_PATH>` (e.g. `/opt/xiaozhi-server/`)
-- **Custom LLM provider** (on the Docker host): mounted into the xiaozhi container at `/opt/xiaozhi-server/core/providers/llm/pi_voice/`
-- **dotty-pi / dotty-behaviour / bridge.py**: each deployed as its own container on the Docker host (see their respective `README.md` files; deploy via `scripts/deploy-behaviour.sh` and `scripts/deploy-bridge-unraid.sh`)
-- **This project dir**: wherever you cloned `dotty-stackchan`
+- **Home Assistant App packaging**: `hassio/dotty/` (`config.yaml`, `Dockerfile.base`, `Dockerfile`, `rootfs/`, and synced `app/` mirror)
+- **Custom Xiaozhi providers & patches**: `custom-providers/` (`asr/wyoming_asr.py`, `tts/wyoming_tts.py`, `vad/silero_onnx.py`, `openai_compat/openai_compat.py`, `xiaozhi-patches/`)
+- **Admin dashboard**: `bridge.py` + `bridge/`
+- **Perception & ambient behaviour**: `dotty-behaviour/`
+- **Voice staging helper**: `scripts/stage-haos-piper-voice.py` (stages `en_US-bobby-medium` into HAOS `/share/piper/`)
 
 ## Ports
 
 | Service | Host | Port | Protocol |
 |---------|------|------|----------|
-| xiaozhi WebSocket | Docker host LAN IP | 8000 | ws:// |
-| xiaozhi OTA/HTTP | Docker host LAN IP | 8003 | http:// |
-| dashboard service (`bridge.py`) | Docker host LAN IP | 8081 | http:// (`/ui`) |
-| dotty-behaviour (perception, vision, greeter) | Docker host LAN IP | 8090 | http:// |
+| xiaozhi WebSocket | HAOS LAN IP | 8000 | ws:// |
+| xiaozhi OTA/HTTP + Admin | HAOS LAN IP | 8003 | http:// |
+| dashboard service (`bridge.py`) | HA Ingress (optional LAN) | 8081 | http:// (`/ui`) |
+| dotty-behaviour (perception, vision, greeter) | HAOS LAN IP | 8090 | http:// |
 
 ## Config Files to Know
 
-- `.config.yaml` (repo root; deployed to the Docker host as `data/.config.yaml`) — the xiaozhi-server override config. Never overwrite wholesale on upgrades; merge keys.
-- `custom-providers/pi_voice/` — the **`PiVoiceLLM` provider** + `PiClient`, the default voice path. xiaozhi-server's LLM call is translated into a pi RPC request and run inside the `dotty-pi` container via `docker exec -i dotty-pi pi --mode rpc …`; pi owns the agent loop and tools, and only TTS-bound text streams back. Selected when `selected_module.LLM = PiVoiceLLM`. Requires the host docker socket bind-mounted into the xiaozhi container — see `custom-providers/pi_voice/README.md`.
-- `custom-providers/edge_stream/edge_stream.py` — custom streaming TTS provider. Mounted similarly.
-- `custom-providers/openai_compat/openai_compat.py` — OpenAI-compatible LLM provider; the alternate voice backend to `PiVoiceLLM` (point it at a local llama-swap endpoint or any OpenAI-compatible API). Selected when `selected_module.LLM = OpenAICompat`.
-- `custom-providers/piper_local/piper_local.py` — local Piper TTS provider (offline alternative to EdgeTTS).
-- `custom-providers/asr/fun_local.py` — patched FunASR provider. Adds a `language` config key (upstream hardcodes `"auto"`, which mis-detects Korean/Japanese on unclear English). Mounted as a file-level override over the upstream provider.
-- `custom-providers/xiaozhi-patches/{http_server,websocket_server,portal_bridge}.py` — drop-in overrides against upstream xiaozhi-server. Add the `/xiaozhi/admin/*` admin routes (inject-text, abort, set-state, set-toggle, set-head-angles, take-photo, play-asset, songs catalogue, say) and the `active_connections` registry that lets admin routes reach a live device WS. (The `set-tier1slim-model` route and `shared_llm` singleton were removed with Tier1Slim in the 2026-05-29 alignment pass.)
-- `bridge.py` — the **admin dashboard** service (FastAPI, port 8081, served at `/ui`); runs as a container on the Docker host (build via `bridge/Dockerfile`, deploy via `scripts/deploy-bridge-unraid.sh`). Its former voice and perception-bus roles were retired in #36; the dashboard now pulls its perception/vision/audio cards from `dotty-behaviour` (#115 series). Supporting modules live under `bridge/`.
-- `dotty-pi/` — Docker image + compose for the pi agent container (the brain). See `dotty-pi/README.md`.
-- `dotty-pi-ext/` — pi extension providing the **seven** voice tools (`memory_lookup`, `remember`, `recall_person`, `remember_person`, `think_hard`, `take_photo`, `play_song`), loaded into the `dotty-pi` agent. (`recall_person`/`remember_person` were added in #53.)
-- `dotty-behaviour/` — FastAPI service (port 8090): the perception event bus, ambient consumers, vision/audio explain endpoints, the proactive greeter, and calendar context. Successor to the bridge's perception role. See `dotty-behaviour/README.md`.
+- `hassio/dotty/config.yaml` — HAOS App manifest, options schema (`host_ip`, `llm_*`, `wyoming_asr_*`, `wyoming_tts_*`, etc.), and Ingress config.
+- `hassio/dotty/rootfs/usr/bin/options_to_config.py` — translates HAOS `/data/options.json` into Xiaozhi's `.config.yaml` and `/run/dotty/env`.
+- `custom-providers/asr/wyoming_asr.py` — Wyoming TCP ASR provider (`core-whisper:10300`).
+- `custom-providers/tts/wyoming_tts.py` — Wyoming TCP TTS provider (`core-piper:10200`) with streaming resampling and immediate barge-in abort.
+- `custom-providers/vad/silero_onnx.py` — ONNX Runtime SileroVAD v5 provider (no PyTorch).
+- `custom-providers/openai_compat/openai_compat.py` — OpenAI-compatible LLM provider.
+- `custom-providers/xiaozhi-patches/{http_server,websocket_server,portal_bridge,receiveAudioHandle,textMessageHandlerRegistry,connection,ota_handler}.py` — drop-in overrides against upstream `xiaozhi-esp32-server`.
+- `bridge.py` — the **admin dashboard** service (FastAPI, port 8081, served at `/ui` via HA Ingress).
+- `dotty-behaviour/` — FastAPI service (port 8090): perception event bus, ambient consumers, vision/audio explain endpoints, proactive greeter, and calendar context.
 - `personas/default.md` — default robot persona prompt (swappable).
-- `session-prompt.md` — Claude Code session prompt for infrastructure setup.
 
 ## Emotion/Expression Protocol
 
 The LLM response MUST start with an emoji. The xiaozhi firmware parses it into a face animation:
 😊=smile 😆=laugh 😢=sad 😮=surprise 🤔=thinking 😠=angry 😐=neutral 😍=love 😴=sleepy
 
-Two layers enforce this on the live `PiVoiceLLM` path:
-1. **The pi agent's persona prompt** (the configured persona) — primary source.
-2. **xiaozhi-server top-level `prompt:`** in `data/.config.yaml` — injected as a system message.
-
-The old third layer — a `_ensure_emoji_prefix` fallback in `bridge.py` — only ran on the retired ZeroClaw voice path; `PiVoiceLLM` has no equivalent, so the persona prompts are load-bearing.
+Two layers enforce this:
+1. **`custom-providers/openai_compat/openai_compat.py` + `custom-providers/textUtils.py`** (`enforce_face_stream`, `FALLBACK_EMOJI`).
+2. **xiaozhi-server top-level `prompt:`** generated from `personas/default.md`.
 
 ## Key Directories
 
-- `custom-providers/` — all custom ASR/LLM/TTS providers (mounted into the xiaozhi container)
+- `custom-providers/` — custom Wyoming ASR/TTS, SileroOnnx VAD, OpenAICompat LLM, and Xiaozhi patches
 - `bridge/` — supporting modules for the `bridge.py` dashboard service (dashboard UI, templates, static assets, CSRF, metrics)
-- `dotty-pi/`, `dotty-pi-ext/`, `dotty-behaviour/` — the pi agent container, its voice-tool extension, and the perception/greeter service (see Config Files above)
-- `firmware/` — StackChan firmware patches, remote config, and server-side OTA assets
+- `dotty-behaviour/` — perception, ambient behaviour, vision explain, and greeter service
+- `firmware/` — StackChan firmware submodule (`BrettKinny/StackChan@dotty`), remote config, and server-side OTA assets
 - `personas/` — swappable robot persona prompts
 - `hassio/dotty/` — Home Assistant App packaging (`config.yaml`, `Dockerfile.base`, `Dockerfile`, s6-overlay `rootfs/`, and synced `app/` mirror; maintain parity with `scripts/sync-haos.sh`)
-- `hassio/jane-camera-bridge/` — Standalone Home Assistant App and Docker bridge giving Jane bi-directional MQTT PTZ/still agency over Home Assistant Tapo cameras (zero dependency on Dotty; independent of `scripts/sync-haos.sh`)
-- `docs/` — deep technical reference (architecture, hardware, protocols, brain, latent capabilities)
+- `hassio/jane-camera-bridge/` — Standalone Home Assistant App giving Jane bi-directional MQTT PTZ/still agency over Home Assistant Tapo cameras (zero dependency on Dotty; independent of `scripts/sync-haos.sh`)
+- `docs/` — technical reference (architecture, hardware, protocols, voice pipeline, troubleshooting)
 
 ## Make Targets
 
 Run `make help` for the full list. Key targets:
 
-- `make setup` — interactive first-run wizard (substitutes placeholders, fetches models, starts containers)
-- `make doctor` — health checks on config, models, and services
-- `make fetch-models` — download SenseVoiceSmall + Piper voice models
-- `make up` / `make down` / `make logs` / `make status` — docker compose shortcuts
+- `make test` — run Python unit tests with coverage gate
+- `make lint` — run `ruff check .`
+- `make check` — run lint + tests
+- `make sync-haos` — sync app source into `hassio/dotty/app/` and verify parity
+- `make verify-firmware` — build firmware in the ESP-IDF container and compute SHA256 checksums
 
 ## Common Maintenance Tasks
 
-- **Change TTS voice**: Edit `data/.config.yaml` on the Docker host. For the default `LocalPiper`, swap the `voice` + `model_path` + `config_path` keys (download a new `.onnx` / `.onnx.json` pair into `models/piper/`). For `EdgeTTS` / `StreamingEdgeTTS` alternates, change `TTS.EdgeTTS.voice` / `TTS.StreamingEdgeTTS.voice` and switch `selected_module.TTS`. Restart container.
-- **Change system prompt**: Edit `data/.config.yaml` on the Docker host, top-level `prompt:` block. Restart container.
-- **Check logs**: `ssh <XIAOZHI_USER>@<XIAOZHI_HOST> 'docker logs -f xiaozhi-esp32-server'`
-- **Restart pipeline**: `ssh <XIAOZHI_USER>@<XIAOZHI_HOST> 'cd <XIAOZHI_PATH> && docker compose restart'`
-- **Test the dashboard service**: `curl http://<XIAOZHI_HOST>:8081/health`
-- **Test dotty-behaviour**: `curl http://<XIAOZHI_HOST>:8090/health`
-- **Sync HA App mirror**: `scripts/sync-haos.sh` (verify parity with `scripts/sync-haos.sh --check`) after editing `bridge.py`, `bridge/`, `dotty-behaviour/`, `custom-providers/`, `personas/`, `songs/`, or `dances.py`
+- **Change TTS voice**: Set `wyoming_tts_voice` in the Dotty HAOS App configuration (e.g. `en_US-bobby-medium`, staged into `/share/piper/` via `scripts/stage-haos-piper-voice.py`) and restart the App.
+- **Change system prompt**: Edit `persona_name` / `custom_prompt` in HAOS App options or mount `/share/dotty/.config.yaml`.
+- **Sync HA App mirror**: `scripts/sync-haos.sh` (verify parity with `scripts/sync-haos.sh --check`) after editing `bridge.py`, `bridge/`, `dotty-behaviour/`, `custom-providers/`, `personas/`, `songs/`, or `dances.py`.
 
 ## Firmware iteration
 

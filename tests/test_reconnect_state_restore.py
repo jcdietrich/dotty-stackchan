@@ -80,7 +80,7 @@ _RECEIVE_STUBS = {
     "core.utils.device_command": _ns(call_tool=AsyncMock()),
 }
 with _stubbed(**_RECEIVE_STUBS):
-    rah = _load("receive_audio_reconnect_under_test", _ROOT / "receiveAudioHandle.py")
+    rah = _load("receive_audio_reconnect_under_test", _ROOT / "custom-providers/xiaozhi-patches/receiveAudioHandle.py")
 
 
 class _WS:

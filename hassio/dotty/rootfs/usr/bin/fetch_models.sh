@@ -113,6 +113,7 @@ provision_piper() {
 case "$ASR_MODULE" in
     FunASR)       provision_sensevoice ;;
     WhisperLocal) provision_whisper ;;
+    Wyoming)      echo "Wyoming ASR: remote server; skipping local ASR model download." ;;
     *)            echo "Unknown ASR module '$ASR_MODULE'; skipping ASR download." ;;
 esac
 

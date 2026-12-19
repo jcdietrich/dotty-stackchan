@@ -4,7 +4,7 @@ Self-hosted voice server (`xiaozhi-esp32-server`), perception/behaviour daemon (
 
 ## Hardware Requirements
 
-- **RAM:** Minimum **4 GB** recommended on HAOS (SenseVoiceSmall ASR + SileroVAD + Piper TTS + 3 Python services).
+- **RAM:** Minimum **4 GB** recommended on HAOS when running local `FunASR` (SenseVoiceSmall + SileroVAD + Piper TTS + 3 Python services). If you already run Home Assistant's **Whisper** add-on (`core_whisper`), set `asr_module: Wyoming` (default host `core-whisper`, port `10300`) to reuse it over the internal HAOS network with zero extra ASR RAM in Dotty.
 - **Architecture:** `amd64` and `aarch64` (arm64).
 
 ## Installation

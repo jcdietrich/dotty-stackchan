@@ -30,6 +30,7 @@ RUN rm -rf /opt/xiaozhi-esp32-server/core/providers/llm/openai_compat \
     && ln -sfn /app/custom-providers/asr/fun_local.py /opt/xiaozhi-esp32-server/core/providers/asr/fun_local.py \
     && ln -sfn /app/custom-providers/asr/whisper_local.py /opt/xiaozhi-esp32-server/core/providers/asr/whisper_local.py \
     && ln -sfn /app/custom-providers/asr/sensevoice_onnx.py /opt/xiaozhi-esp32-server/core/providers/asr/sensevoice_onnx.py \
+    && ln -sfn /app/custom-providers/asr/wyoming_asr.py /opt/xiaozhi-esp32-server/core/providers/asr/wyoming_asr.py \
     && ln -sfn /app/custom-providers/textUtils.py /opt/xiaozhi-esp32-server/core/utils/textUtils.py \
     && ln -sfn /app/custom-providers/xiaozhi-patches/device_command.py /opt/xiaozhi-esp32-server/core/utils/device_command.py \
     && ln -sfn /app/custom-providers/xiaozhi-patches/receiveAudioHandle.py /opt/xiaozhi-esp32-server/core/handle/receiveAudioHandle.py \

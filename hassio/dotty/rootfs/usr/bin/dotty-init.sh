@@ -62,6 +62,7 @@ fi
 mkdir -p /opt/xiaozhi-esp32-server/data /opt/xiaozhi-esp32-server/models /opt/xiaozhi-esp32-server/core/utils /opt/xiaozhi-esp32-server/core/providers/asr
 [ -f /app/custom-providers/xiaozhi-patches/device_command.py ] && ln -sfn /app/custom-providers/xiaozhi-patches/device_command.py /opt/xiaozhi-esp32-server/core/utils/device_command.py
 [ -f /app/custom-providers/asr/sensevoice_onnx.py ] && ln -sfn /app/custom-providers/asr/sensevoice_onnx.py /opt/xiaozhi-esp32-server/core/providers/asr/sensevoice_onnx.py
+[ -f /app/custom-providers/asr/wyoming_asr.py ] && ln -sfn /app/custom-providers/asr/wyoming_asr.py /opt/xiaozhi-esp32-server/core/providers/asr/wyoming_asr.py
 ln -sfn "$DATA_DIR/.config.yaml" /opt/xiaozhi-esp32-server/data/.config.yaml
 rm -rf /opt/xiaozhi-esp32-server/data/bin /opt/xiaozhi-esp32-server/tmp
 ln -sfn "$DATA_DIR/bin" /opt/xiaozhi-esp32-server/data/bin

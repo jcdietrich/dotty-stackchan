@@ -129,6 +129,8 @@ def _build_xiaozhi_config(
     host_ip: str,
     tz_offset: int,
     asr_module: str,
+    wyoming_asr_host: str,
+    wyoming_asr_port: int,
     tts_module: str,
     piper_voice: str,
     tts_openai_url: str,
@@ -190,6 +192,13 @@ def _build_xiaozhi_config(
                 "beam_size": 1,
                 "cpu_threads": 0,
                 "initial_prompt": None,
+            },
+            "Wyoming": {
+                "type": "wyoming_asr",
+                "host": wyoming_asr_host,
+                "port": wyoming_asr_port,
+                "language": "en",
+                "output_dir": "tmp/",
             },
         },
         "TTS": {
@@ -263,8 +272,15 @@ def convert_options(
         host_ip = "127.0.0.1"
 
     asr_module = str(options.get("asr_module") or "FunASR").strip()
-    if asr_module not in ("FunASR", "WhisperLocal"):
+    if asr_module not in ("FunASR", "WhisperLocal", "Wyoming"):
         asr_module = "FunASR"
+    wyoming_asr_host = str(options.get("wyoming_asr_host") or "core-whisper").strip() or "core-whisper"
+    try:
+        wyoming_asr_port = int(options.get("wyoming_asr_port") or 10300)
+        if not (1 <= wyoming_asr_port <= 65535):
+            wyoming_asr_port = 10300
+    except (TypeError, ValueError):
+        wyoming_asr_port = 10300
 
     tts_module = str(options.get("tts_module") or "LocalPiper").strip()
     if tts_module not in ("LocalPiper", "OpenaiCompatTTS", "EdgeTTS", "StreamingEdgeTTS"):
@@ -402,6 +418,8 @@ def convert_options(
             host_ip=host_ip,
             tz_offset=tz_offset,
             asr_module=asr_module,
+            wyoming_asr_host=wyoming_asr_host,
+            wyoming_asr_port=wyoming_asr_port,
             tts_module=tts_module,
             piper_voice=piper_voice,
             tts_openai_url=tts_openai_url,

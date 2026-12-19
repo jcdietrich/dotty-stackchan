@@ -1,6 +1,6 @@
 name: Dotty StackChan
 description: Self-hosted voice server (xiaozhi-esp32-server), perception/behaviour daemon (dotty-behaviour), and admin dashboard (bridge.py) for M5Stack StackChan
-version: "0.1.5"
+version: "0.1.6"
 slug: dotty
 url: "https://github.com/jcdietrich/dotty-stackchan"
 
@@ -38,6 +38,8 @@ options:
   host_ip: ""
   timezone: ""
   asr_module: "FunASR"
+  wyoming_asr_host: "core-whisper"
+  wyoming_asr_port: 10300
   tts_module: "LocalPiper"
   piper_voice: "en_US-bobby-medium"
   tts_openai_url: ""
@@ -57,7 +59,9 @@ options:
 schema:
   host_ip: str?
   timezone: str?
-  asr_module: list(FunASR|WhisperLocal)
+  asr_module: list(FunASR|WhisperLocal|Wyoming)
+  wyoming_asr_host: str?
+  wyoming_asr_port: int?
   tts_module: list(LocalPiper|OpenaiCompatTTS|EdgeTTS|StreamingEdgeTTS)
   piper_voice: str
   tts_openai_url: str?

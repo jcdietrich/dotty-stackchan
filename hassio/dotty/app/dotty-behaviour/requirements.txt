@@ -16,3 +16,5 @@ prometheus-client>=0.20,<1
 # Household registry — household.yaml parsing (display names, calendar
 # prefixes, self-ID phrases, birthdates). Pure-Python wheel, tiny.
 PyYAML>=6.0,<7
+# Home Assistant MQTT Discovery bridge (connects to core_mosquitto).
+paho-mqtt>=2.1,<3

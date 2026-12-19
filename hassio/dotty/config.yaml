@@ -1,6 +1,6 @@
 name: Dotty StackChan
 description: Self-hosted voice server (xiaozhi-esp32-server), perception/behaviour daemon (dotty-behaviour), and admin dashboard (bridge.py) for M5Stack StackChan
-version: "0.2.2"
+version: "0.3.0"
 slug: dotty
 url: "https://github.com/jcdietrich/dotty-stackchan"
 
@@ -14,6 +14,8 @@ init: false
 
 hassio_api: true
 hassio_role: default
+services:
+  - "mqtt:want"
 
 ingress: true
 ingress_port: 8081
@@ -42,6 +44,13 @@ options:
   wyoming_tts_host: "core-piper"
   wyoming_tts_port: 10200
   wyoming_tts_voice: "en_US-bobby-medium"
+  mqtt_enabled: true
+  mqtt_host: ""
+  mqtt_port: 1883
+  mqtt_username: ""
+  mqtt_password: ""
+  mqtt_topic_prefix: "dotty"
+  mqtt_discovery_prefix: "homeassistant"
   llm_url: ""
   llm_api_key: ""
   llm_model: "dotty"
@@ -69,6 +78,13 @@ schema:
   wyoming_tts_host: str?
   wyoming_tts_port: int?
   wyoming_tts_voice: str?
+  mqtt_enabled: bool?
+  mqtt_host: str?
+  mqtt_port: int?
+  mqtt_username: str?
+  mqtt_password: password?
+  mqtt_topic_prefix: str?
+  mqtt_discovery_prefix: str?
   llm_url: str?
   llm_api_key: password?
   llm_model: str

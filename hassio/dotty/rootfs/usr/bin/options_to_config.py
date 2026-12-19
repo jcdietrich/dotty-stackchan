@@ -124,6 +124,25 @@ def _get_or_create_secret(path: Path) -> str:
     return generated
 
 
+def _fetch_supervisor_mqtt(supervisor_token: str) -> dict[str, Any]:
+    """Query HAOS Supervisor /services/mqtt for core_mosquitto connection details."""
+    if not supervisor_token:
+        return {}
+    try:
+        req = urllib.request.Request(
+            "http://supervisor/services/mqtt",
+            headers={"Authorization": f"Bearer {supervisor_token}"},
+        )
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        data = payload.get("data") or {}
+        if isinstance(data, dict) and data.get("host"):
+            return data
+    except Exception as exc:
+        print(f"WARNING: Supervisor MQTT discovery failed: {exc}", file=sys.stderr)
+    return {}
+
+
 def _build_xiaozhi_config(
     *,
     host_ip: str,
@@ -273,6 +292,37 @@ def convert_options(
         )
         wyoming_tts_voice = DEFAULT_PIPER_VOICE
 
+    mqtt_enabled = bool(options.get("mqtt_enabled", True))
+    mqtt_host = str(options.get("mqtt_host") or "").strip()
+    try:
+        mqtt_port = int(options.get("mqtt_port") or 1883)
+        if not (1 <= mqtt_port <= 65535):
+            mqtt_port = 1883
+    except (TypeError, ValueError):
+        mqtt_port = 1883
+    mqtt_username = str(options.get("mqtt_username") or "").strip()
+    mqtt_password = str(options.get("mqtt_password") or "").strip()
+    mqtt_topic_prefix = str(options.get("mqtt_topic_prefix") or "dotty").strip().strip("/") or "dotty"
+    mqtt_discovery_prefix = (
+        str(options.get("mqtt_discovery_prefix") or "homeassistant").strip().strip("/")
+        or "homeassistant"
+    )
+    if mqtt_enabled and not mqtt_host:
+        sup_mqtt = _fetch_supervisor_mqtt(supervisor_token)
+        if sup_mqtt:
+            mqtt_host = str(sup_mqtt.get("host") or "").strip()
+            if sup_mqtt.get("port"):
+                try:
+                    mqtt_port = int(sup_mqtt["port"])
+                except (TypeError, ValueError):
+                    pass
+            if not mqtt_username:
+                mqtt_username = str(sup_mqtt.get("username") or "").strip()
+            if not mqtt_password:
+                mqtt_password = str(sup_mqtt.get("password") or "").strip()
+        if not mqtt_host:
+            mqtt_host = "core-mosquitto"
+
     llm_url = str(options.get("llm_url") or f"http://{host_ip}:11434/v1").strip()
     llm_api_key = str(options.get("llm_api_key") or "").strip()
     llm_model = str(options.get("llm_model") or "dotty").strip()
@@ -334,6 +384,13 @@ def convert_options(
         "WYOMING_TTS_HOST": wyoming_tts_host,
         "WYOMING_TTS_PORT": str(wyoming_tts_port),
         "WYOMING_TTS_VOICE": wyoming_tts_voice,
+        "DOTTY_MQTT_ENABLED": "1" if mqtt_enabled else "0",
+        "DOTTY_MQTT_HOST": mqtt_host,
+        "DOTTY_MQTT_PORT": str(mqtt_port),
+        "DOTTY_MQTT_USERNAME": mqtt_username,
+        "DOTTY_MQTT_PASSWORD": mqtt_password,
+        "DOTTY_MQTT_TOPIC_PREFIX": mqtt_topic_prefix,
+        "DOTTY_MQTT_DISCOVERY_PREFIX": mqtt_discovery_prefix,
         "PERSONA": Path(persona).stem,
         "NARRATIVE_LLM_URL": narrative_llm_url,
         "NARRATIVE_MODEL": narrative_model,

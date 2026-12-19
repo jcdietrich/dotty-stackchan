@@ -19,6 +19,7 @@ from consumers import (
     FaceGreeter,
     FaceIdentifiedRefresher,
     FaceLostAborter,
+    HaMqttBridge,
     IdlePhotographer,
     PurrPlayer,
     SceneSynthesisLoop,
@@ -367,6 +368,29 @@ async def lifespan(app: FastAPI):
     )
     app.state.greeter = greeter
     consumers.append(greeter)
+
+    if config.MQTT_ENABLED and config.MQTT_HOST:
+        ha_mqtt = HaMqttBridge(
+            state,
+            xiaozhi,
+            host=config.MQTT_HOST,
+            port=config.MQTT_PORT,
+            username=config.MQTT_USERNAME,
+            password=config.MQTT_PASSWORD,
+            topic_prefix=config.MQTT_TOPIC_PREFIX,
+            discovery_prefix=config.MQTT_DISCOVERY_PREFIX,
+            kid_mode_file=config.KID_MODE_STATE_PATH,
+            smart_mode_file=config.SMART_MODE_STATE_PATH,
+            sw_version=config.VERSION,
+        )
+        app.state.ha_mqtt = ha_mqtt
+        consumers.append(ha_mqtt)
+    else:
+        log.info(
+            "HA MQTT Discovery bridge disabled (enabled=%s host=%r)",
+            config.MQTT_ENABLED,
+            config.MQTT_HOST,
+        )
 
     tasks = [
         asyncio.create_task(c.run(), name=type(c).__name__) for c in consumers

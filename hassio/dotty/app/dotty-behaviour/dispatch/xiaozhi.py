@@ -252,3 +252,21 @@ class XiaozhiAdminClient:
             {"device_id": device_id, "duration_ms": duration_ms},
             label="capture-audio",
         )
+
+    async def mcp_call(
+        self,
+        device_id: str,
+        tool: str,
+        arguments: dict[str, Any] | None = None,
+    ) -> bool:
+        """Relay an arbitrary device MCP tool call via /xiaozhi/admin/mcp-call."""
+        payload: dict[str, Any] = {
+            "device_id": device_id,
+            "tool": tool,
+            "arguments": arguments or {},
+        }
+        return await self._post(
+            "/xiaozhi/admin/mcp-call",
+            payload,
+            label=f"mcp-call({tool})",
+        )

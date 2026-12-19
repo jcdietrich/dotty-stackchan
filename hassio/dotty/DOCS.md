@@ -7,6 +7,7 @@ Self-hosted voice server (`xiaozhi-esp32-server`), perception/behaviour daemon (
 - **Home Assistant Add-ons:**
   - **Whisper** (`core_whisper`, Wyoming ASR on `core-whisper:10300`) — handles speech-to-text over the internal HAOS network.
   - **Piper** (`core_piper`, Wyoming TTS on `core-piper:10200`) — handles text-to-speech over the internal HAOS network.
+  - **Mosquitto broker** (`core_mosquitto`, optional/recommended) — automatically discovered via HA Supervisor `services: ["mqtt:want"]` to expose **Dotty StackChan** as a native Home Assistant device (14 entities: state, Kid/Smart Mode switches, Say text, avatar skin, volume, take photo, stop speaking, connectivity/listening/face/head-pet sensors, last event, and `sensor.dotty_last_response` timestamp + `text` attribute).
 - **RAM:** ~200–350 MB RSS for Dotty itself (no local PyTorch, FunASR, `faster-whisper`, or `piper-tts` inside the Dotty container).
 - **Architecture:** `amd64` and `aarch64` (arm64).
 

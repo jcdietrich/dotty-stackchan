@@ -68,6 +68,45 @@ def _dashboard_url() -> str:
     return f"{parsed.scheme or 'http'}://{parsed.hostname}:{_DASHBOARD_PORT}"
 
 
+def _behaviour_url() -> str:
+    """Base URL of dotty-behaviour (:8090), or '' when unavailable."""
+    explicit = os.environ.get("BEHAVIOUR_URL", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    sibling = os.environ.get("VISION_BRIDGE_URL") or os.environ.get("BRIDGE_URL", "")
+    parsed = urlparse(sibling)
+    if not parsed.hostname:
+        return ""
+    port = parsed.port or 8090
+    return f"{parsed.scheme or 'http'}://{parsed.hostname}:{port}"
+
+
+def _report_to_behaviour(payload: dict) -> None:
+    """Fire-and-forget POST of a voice_turn perception event to dotty-behaviour."""
+    base = _behaviour_url()
+    if not base:
+        return
+    body = json.dumps(
+        {"device_id": "dotty", "name": "voice_turn", "data": payload}
+    ).encode("utf-8")
+
+    def _post() -> None:
+        try:
+            req = urllib.request.Request(
+                base + "/api/perception/event",
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            urllib.request.urlopen(req, timeout=2).close()
+        except Exception as exc:
+            logger.bind(tag=TAG).debug(f"OpenAICompat behaviour voice_turn report failed: {exc}")
+
+    threading.Thread(
+        target=_post, name="dotty-behaviour-voice-turn", daemon=True,
+    ).start()
+
+
 def _report_to_dashboard(path: str, payload: dict) -> None:
     """Fire-and-forget POST to the bridge dashboard (same contract as PiVoiceLLM)."""
     base = _dashboard_url()
@@ -412,9 +451,12 @@ class LLMProvider(LLMProviderBase):
             error_msg = str(exc)
             raise
         finally:
-            _report_to_dashboard("/api/voice/turn", {
+            turn_payload = {
                 "request_text": user_text,
                 "response_text": "".join(spoken),
                 "latency_ms": int((time.monotonic() - started) * 1000),
                 "error": error_msg,
-            })
+            }
+            _report_to_dashboard("/api/voice/turn", turn_payload)
+            if turn_payload["response_text"]:
+                _report_to_behaviour(turn_payload)

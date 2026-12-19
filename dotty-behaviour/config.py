@@ -481,6 +481,28 @@ SECURITY_VLM_PROMPT: str = os.environ.get(
 SECURITY_VLM_WAIT_SEC: float = _env_float("SECURITY_VLM_TIMEOUT_SEC", 20.0)
 SECURITY_RING_BUFFER_SIZE: int = _env_int("SECURITY_RING_BUFFER_SIZE", 60)
 
+# ---------------------------------------------------------------------------
+# Home Assistant MQTT Discovery bridge (connects to core_mosquitto)
+# ---------------------------------------------------------------------------
+MQTT_ENABLED: bool = os.environ.get("DOTTY_MQTT_ENABLED", "1") == "1"
+MQTT_HOST: str = os.environ.get("DOTTY_MQTT_HOST", "").strip()
+MQTT_PORT: int = _env_int("DOTTY_MQTT_PORT", 1883)
+MQTT_USERNAME: str = os.environ.get("DOTTY_MQTT_USERNAME", "").strip()
+MQTT_PASSWORD: str = os.environ.get("DOTTY_MQTT_PASSWORD", "").strip()
+MQTT_TOPIC_PREFIX: str = (
+    os.environ.get("DOTTY_MQTT_TOPIC_PREFIX", "dotty").strip().strip("/") or "dotty"
+)
+MQTT_DISCOVERY_PREFIX: str = (
+    os.environ.get("DOTTY_MQTT_DISCOVERY_PREFIX", "homeassistant").strip().strip("/")
+    or "homeassistant"
+)
+KID_MODE_STATE_PATH: Path = Path(
+    os.environ.get("DOTTY_KID_MODE_STATE", str(STATE_DIR / "kid-mode"))
+)
+SMART_MODE_STATE_PATH: Path = Path(
+    os.environ.get("DOTTY_SMART_MODE_STATE", str(STATE_DIR / "smart-mode"))
+)
+
 
 AUDIO_CAPTION_SYSTEM_PROMPT: str = (
     "You are listening to a short audio clip from a small family "

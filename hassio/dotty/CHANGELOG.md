@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- **Native Home Assistant Device via MQTT Discovery (Part B):**
+  - Declare `services: ["mqtt:want"]` in `config.yaml` and auto-discover `core_mosquitto` credentials via the HAOS Supervisor `/services/mqtt` API (with optional `mqtt_*` override options).
+  - Add `dotty-behaviour/consumers/ha_mqtt.py` exposing **Dotty StackChan** with 14 native HA entities: `select.dotty_state`, `switch.dotty_kid_mode`, `switch.dotty_smart_mode`, `text.dotty_say`, `select.dotty_avatar_skin`, `number.dotty_volume`, `button.dotty_take_photo`, `button.dotty_abort`, `binary_sensor.dotty_connected`, `binary_sensor.dotty_listening`, `binary_sensor.dotty_face_detected`, `binary_sensor.dotty_head_petted`, `sensor.dotty_last_event`, and `sensor.dotty_last_response` (`device_class: timestamp` with full response in the `text` attribute).
+  - Relay `voice_turn` events from `custom-providers/openai_compat/openai_compat.py` to `dotty-behaviour` so `sensor.dotty_last_response` updates live on every voice reply and `say` command.
+
 ## 0.2.2
 
 - Fix `SileroOnnx` VAD to decode incoming Opus packets to 16 kHz PCM via `opuslib_next.Decoder(16000, 1)` before running ONNX SileroVAD (matching upstream `silero.py`), fixing mic staying open without detecting end of speech.

@@ -20,6 +20,7 @@ from .dance_reflector import DanceReflector
 from .face_greeter import FaceGreeter
 from .face_identified_refresher import FaceIdentifiedRefresher
 from .face_lost_aborter import FaceLostAborter
+from .ha_mqtt import HaMqttBridge
 from .idle_photographer import IdlePhotographer
 from .purr_player import PurrPlayer
 from .scene_synthesis import SceneSynthesisLoop
@@ -34,6 +35,7 @@ __all__ = [
     "FaceGreeter",
     "FaceIdentifiedRefresher",
     "FaceLostAborter",
+    "HaMqttBridge",
     "IdlePhotographer",
     "PurrPlayer",
     "SceneSynthesisLoop",

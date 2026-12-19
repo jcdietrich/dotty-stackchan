@@ -8,4 +8,4 @@ set +a
 
 cd /app
 echo "Starting dotty-bridge dashboard (:8081)..."
-exec /opt/dotty-venv/bin/python3 bridge.py
+exec python3 bridge.py

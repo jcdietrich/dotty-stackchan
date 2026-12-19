@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'hassio/dotty/Dockerfile.base'
+      - 'hassio/dotty/xiaozhi-requirements.txt'
       - 'bridge/requirements.txt'
       - 'dotty-behaviour/requirements.txt'
       - '.github/workflows/build-dotty-base.yml'

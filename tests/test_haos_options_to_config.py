@@ -62,9 +62,13 @@ def test_default_options_generate_valid_env_and_config(tmp_path):
     assert env["VISION_BRIDGE_URL"] == "http://127.0.0.1:8090"
     assert env["DOTTY_BEHAVIOUR_URL"] == "http://127.0.0.1:8090"
     assert env["DOTTY_PUBLIC_HOST"] == "192.168.86.199"
-    assert env["DOTTY_ASR_MODULE"] == "FunASR"
-    assert env["DOTTY_TTS_MODULE"] == "LocalPiper"
-    assert env["DOTTY_PIPER_VOICE"] == "en_US-bobby-medium"
+    assert env["DOTTY_ASR_MODULE"] == "Wyoming"
+    assert env["DOTTY_TTS_MODULE"] == "Wyoming"
+    assert env["WYOMING_ASR_HOST"] == "core-whisper"
+    assert env["WYOMING_ASR_PORT"] == "10300"
+    assert env["WYOMING_TTS_HOST"] == "core-piper"
+    assert env["WYOMING_TTS_PORT"] == "10200"
+    assert env["WYOMING_TTS_VOICE"] == "en_US-bobby-medium"
     assert "/app/songs" in env["DOTTY_PLAY_ASSET_ROOTS"]
     assert env["DOTTY_REPO_URL"] == "https://github.com/jcdietrich/dotty-stackchan"
     assert env["NARRATIVE_MODEL"] == "sweetheart-core:latest"
@@ -74,12 +78,16 @@ def test_default_options_generate_valid_env_and_config(tmp_path):
     assert env["DANCE_REFLECTOR_ENABLED"] == "1"
 
     cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    assert cfg["selected_module"]["VAD"] == "SileroOnnx"
     assert cfg["selected_module"]["LLM"] == "OpenAICompat"
-    assert cfg["selected_module"]["ASR"] == "FunASR"
-    assert cfg["selected_module"]["TTS"] == "LocalPiper"
+    assert cfg["selected_module"]["ASR"] == "Wyoming"
+    assert cfg["selected_module"]["TTS"] == "Wyoming"
+    assert cfg["VAD"]["SileroOnnx"]["type"] == "silero_onnx"
+    assert cfg["ASR"]["Wyoming"]["type"] == "wyoming_asr"
+    assert cfg["TTS"]["Wyoming"]["type"] == "wyoming_tts"
+    assert cfg["TTS"]["Wyoming"]["voice"] == "en_US-bobby-medium"
     assert cfg["server"]["websocket"] == "ws://192.168.86.199:8000/xiaozhi/v1/"
     assert cfg["server"]["vision_explain"] == "http://192.168.86.199:8090/api/vision/explain"
-    assert cfg["TTS"]["LocalPiper"]["voice"] == "en_US-bobby-medium"
     assert cfg["LLM"]["OpenAICompat"]["persona_file"] == "personas/dotty_voice.md"
 
 
@@ -134,11 +142,36 @@ def test_supervisor_lan_ip_fallback_and_quiet_narrative_defaults(tmp_path, monke
     assert env["DOTTY_PUBLIC_HOST"] == "192.168.1.42"
     assert env["DREAMER_ENABLED"] == "0"
     assert env["DANCE_REFLECTOR_ENABLED"] == "0"
-    assert cfg["selected_module"]["ASR"] == "WhisperLocal"
-    assert cfg["selected_module"]["TTS"] == "OpenaiCompatTTS"
+    assert cfg["selected_module"]["ASR"] == "Wyoming"
+    assert cfg["selected_module"]["TTS"] == "Wyoming"
+    assert cfg["selected_module"]["VAD"] == "SileroOnnx"
     assert cfg["server"]["websocket"] == "ws://192.168.1.42:8000/xiaozhi/v1/"
     assert cfg["LLM"]["OpenAICompat"]["url"] == "http://192.168.1.42:11434/v1"
     assert cfg["LLM"]["OpenAICompat"]["model"] == "dotty"
+
+
+def test_stage_piper_voice_normalizes_training_folder_metadata():
+    spec = importlib.util.spec_from_file_location(
+        "stage_haos_piper_voice", REPO_ROOT / "scripts" / "stage-haos-piper-voice.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    raw = {
+        "audio": {"sample_rate": 22050, "quality": "training_folder"},
+        "espeak": {"voice": "en-us"},
+        "language": {"code": "en-us"},
+        "dataset": "bobby_dojo",
+        "speaker_id_map": {},
+    }
+    norm = mod.normalize_voice_metadata(raw, "en_US-bobby-medium")
+    assert norm["audio"]["quality"] == "medium"
+    assert norm["audio"]["sample_rate"] == 22050
+    assert norm["espeak"]["voice"] == "en-us"
+    assert norm["language"]["family"] == "en"
+    assert norm["language"]["region"] == "US"
+    assert norm["language"]["name_english"] == "English"
 
 
 def test_llm_api_key_forwards_to_narrative_and_openai_compat(tmp_path):

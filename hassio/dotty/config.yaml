@@ -1,6 +1,6 @@
 name: Dotty StackChan
 description: Self-hosted voice server (xiaozhi-esp32-server), perception/behaviour daemon (dotty-behaviour), and admin dashboard (bridge.py) for M5Stack StackChan
-version: "0.1.6"
+version: "0.2.0"
 slug: dotty
 url: "https://github.com/jcdietrich/dotty-stackchan"
 
@@ -37,14 +37,11 @@ map:
 options:
   host_ip: ""
   timezone: ""
-  asr_module: "FunASR"
   wyoming_asr_host: "core-whisper"
   wyoming_asr_port: 10300
-  tts_module: "LocalPiper"
-  piper_voice: "en_US-bobby-medium"
-  tts_openai_url: ""
-  tts_openai_voice: "fable"
-  tts_openai_model: "tts-1-hd"
+  wyoming_tts_host: "core-piper"
+  wyoming_tts_port: 10200
+  wyoming_tts_voice: "en_US-bobby-medium"
   llm_url: ""
   llm_api_key: ""
   llm_model: "dotty"
@@ -54,19 +51,24 @@ options:
   openrouter_api_key: ""
   vision_api_key: ""
   admin_token: ""
-  repo_url: "https://github.com/jcdietrich/dotty-stackchan"
+  repo_url: ""
+  # Deprecated v0.1.x options retained as optional strings for zero-touch
+  # Supervisor schema migration (coerced to Wyoming by options_to_config.py).
+  asr_module: ""
+  tts_module: ""
+  piper_voice: ""
+  tts_openai_url: ""
+  tts_openai_voice: ""
+  tts_openai_model: ""
 
 schema:
   host_ip: str?
   timezone: str?
-  asr_module: list(FunASR|WhisperLocal|Wyoming)
   wyoming_asr_host: str?
   wyoming_asr_port: int?
-  tts_module: list(LocalPiper|OpenaiCompatTTS|EdgeTTS|StreamingEdgeTTS)
-  piper_voice: str
-  tts_openai_url: str?
-  tts_openai_voice: str?
-  tts_openai_model: str?
+  wyoming_tts_host: str?
+  wyoming_tts_port: int?
+  wyoming_tts_voice: str?
   llm_url: str?
   llm_api_key: password?
   llm_model: str
@@ -77,3 +79,9 @@ schema:
   vision_api_key: password?
   admin_token: password?
   repo_url: str?
+  asr_module: str?
+  tts_module: str?
+  piper_voice: str?
+  tts_openai_url: str?
+  tts_openai_voice: str?
+  tts_openai_model: str?

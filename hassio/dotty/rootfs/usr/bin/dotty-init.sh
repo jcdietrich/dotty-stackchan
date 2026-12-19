@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# s6-overlay oneshot init script for Dotty StackChan on HAOS.
+# s6-overlay oneshot init script for Dotty StackChan on HAOS (slim single-Python v0.2.0).
 set -euo pipefail
 
 echo "=== Dotty StackChan HAOS App Initializing ==="
@@ -8,9 +8,6 @@ DATA_DIR="${DOTTY_DATA_DIR:-/data/dotty}"
 SHARE_DIR="${DOTTY_SHARE_DIR:-/share/dotty}"
 
 mkdir -p \
-    "$DATA_DIR/models/SenseVoiceSmall" \
-    "$DATA_DIR/models/piper" \
-    "$DATA_DIR/models/whisper-small.en-ct2" \
     "$DATA_DIR/state" \
     "$DATA_DIR/logs" \
     "$DATA_DIR/secrets" \
@@ -19,7 +16,7 @@ mkdir -p \
     /app
 
 # Translate /data/options.json -> /data/dotty/.env and /data/dotty/.config.yaml
-/opt/dotty-venv/bin/python3 /usr/bin/options_to_config.py
+python3 /usr/bin/options_to_config.py
 
 set -a
 [ -f "$DATA_DIR/.env" ] && . "$DATA_DIR/.env"
@@ -35,7 +32,7 @@ sanitize_url() {
     echo "$1" | sed -E 's#(://[^:]+:)[^@]+@#\1<TOKEN>@#; s#(://)[^:@]+@#\1<TOKEN>@#'
 }
 
-# Optional fail-open live git sync into /app without persisting credentials in .git/config
+# Optional fail-open live git sync into /app (off by default in v0.2.0)
 export GIT_TERMINAL_PROMPT=0
 if [ -n "${DOTTY_REPO_URL:-}" ]; then
     SAFE_URL="$(sanitize_url "$DOTTY_REPO_URL")"
@@ -58,24 +55,20 @@ if [ ! -f "$DATA_DIR/state/household.yaml" ] && [ -f /app/household.example.yaml
     cp /app/household.example.yaml "$DATA_DIR/state/household.yaml"
 fi
 
-# Symlink Xiaozhi config, OTA bin, tmp, and per-subdir models (preserving baked-in snakers4_silero-vad)
-mkdir -p /opt/xiaozhi-esp32-server/data /opt/xiaozhi-esp32-server/models /opt/xiaozhi-esp32-server/core/utils /opt/xiaozhi-esp32-server/core/providers/asr
+# Symlink Xiaozhi custom providers, config, OTA bin, and tmp
+mkdir -p \
+    /opt/xiaozhi-esp32-server/data \
+    /opt/xiaozhi-esp32-server/core/utils \
+    /opt/xiaozhi-esp32-server/core/providers/asr \
+    /opt/xiaozhi-esp32-server/core/providers/tts \
+    /opt/xiaozhi-esp32-server/core/providers/vad
 [ -f /app/custom-providers/xiaozhi-patches/device_command.py ] && ln -sfn /app/custom-providers/xiaozhi-patches/device_command.py /opt/xiaozhi-esp32-server/core/utils/device_command.py
-[ -f /app/custom-providers/asr/sensevoice_onnx.py ] && ln -sfn /app/custom-providers/asr/sensevoice_onnx.py /opt/xiaozhi-esp32-server/core/providers/asr/sensevoice_onnx.py
 [ -f /app/custom-providers/asr/wyoming_asr.py ] && ln -sfn /app/custom-providers/asr/wyoming_asr.py /opt/xiaozhi-esp32-server/core/providers/asr/wyoming_asr.py
+[ -f /app/custom-providers/tts/wyoming_tts.py ] && ln -sfn /app/custom-providers/tts/wyoming_tts.py /opt/xiaozhi-esp32-server/core/providers/tts/wyoming_tts.py
+[ -f /app/custom-providers/vad/silero_onnx.py ] && ln -sfn /app/custom-providers/vad/silero_onnx.py /opt/xiaozhi-esp32-server/core/providers/vad/silero_onnx.py
 ln -sfn "$DATA_DIR/.config.yaml" /opt/xiaozhi-esp32-server/data/.config.yaml
 rm -rf /opt/xiaozhi-esp32-server/data/bin /opt/xiaozhi-esp32-server/tmp
 ln -sfn "$DATA_DIR/bin" /opt/xiaozhi-esp32-server/data/bin
 ln -sfn "$DATA_DIR/tmp" /opt/xiaozhi-esp32-server/tmp
-
-for sub in SenseVoiceSmall piper whisper-small.en-ct2; do
-    rm -rf "/opt/xiaozhi-esp32-server/models/${sub}"
-    if [ -d "$SHARE_DIR/models/${sub}" ] && [ -n "$(ls -A "$SHARE_DIR/models/${sub}" 2>/dev/null || true)" ]; then
-        echo "Using /share override for models/${sub}"
-        ln -sfn "$SHARE_DIR/models/${sub}" "/opt/xiaozhi-esp32-server/models/${sub}"
-    else
-        ln -sfn "$DATA_DIR/models/${sub}" "/opt/xiaozhi-esp32-server/models/${sub}"
-    fi
-done
 
 echo "=== Dotty StackChan Initialization Complete ==="

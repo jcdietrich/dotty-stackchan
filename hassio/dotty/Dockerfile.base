@@ -1,31 +1,26 @@
-# Multi-arch base image for the Dotty StackChan Home Assistant App.
+# Slim multi-arch base image for the Dotty StackChan Home Assistant App.
 # Built via .github/workflows/build-dotty-base.yml and pushed to
 # ghcr.io/jcdietrich/dotty-base:{amd64,aarch64}.
 #
-# Preserves xiaozhi-esp32-server's Python 3.10 environment for voice I/O
-# (FunASR, SileroVAD, Piper, faster-whisper) while isolating dotty-behaviour
-# and bridge.py in a dedicated Python 3.12 virtualenv (/opt/dotty-venv)
-# supervised together under s6-overlay v3.
+# Single Python 3.12 runtime shared by xiaozhi-esp32-server (Wyoming ASR/TTS +
+# ONNX SileroVAD), dotty-behaviour, and bridge.py under s6-overlay v3.
+# No PyTorch, FunASR, faster-whisper, local Piper, scipy, mido, or fluidsynth.
 
-# Pinned 2026-05-17 from :server_0.9.3 (multi-arch: linux/amd64 + linux/arm64)
-FROM ghcr.io/xinnan-tech/xiaozhi-esp32-server@sha256:3accd82a7d1a6c01c58f32f6199400a11655d607780b80219493123dedbb347e
+FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     DEBIAN_FRONTEND=noninteractive
 
-# Xiaozhi voice/MIDI extras in Xiaozhi's Python 3.10 environment
-RUN pip install --no-cache-dir piper-tts scipy numpy mido faster-whisper
-
-# System tools + fluidsynth/soundfont for MIDI dance/song rendering
+# Minimal system packages: audio transcode (libopus + ffmpeg), git/curl/jq/xz
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
-        fluid-soundfont-gm \
-        fluidsynth \
+        ffmpeg \
         git \
         jq \
+        libopus0 \
         xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
@@ -43,13 +38,28 @@ RUN ARCH="$(uname -m)" \
     && tar -C / -Jxpf /tmp/s6-arch.tar.xz \
     && rm -f /tmp/s6-noarch.tar.xz /tmp/s6-arch.tar.xz
 
-# Install uv + isolated Python 3.12 virtualenv for dotty-behaviour and bridge.py
+# Fetch pinned upstream xiaozhi-esp32-server v0.9.3 server source only
+ARG XIAOZHI_TAG="v0.9.3"
+RUN git clone --depth 1 --branch "${XIAOZHI_TAG}" \
+        https://github.com/xinnan-tech/xiaozhi-esp32-server.git /tmp/xiaozhi-repo \
+    && mv /tmp/xiaozhi-repo/main/xiaozhi-server /opt/xiaozhi-esp32-server \
+    && rm -rf /tmp/xiaozhi-repo
+
+# Bake lightweight SileroVAD v5 ONNX weights (~2 MB) — no PyTorch needed
+ARG SILERO_VAD_TAG="v5.1.2"
+RUN mkdir -p /opt/xiaozhi-esp32-server/models/silero-vad \
+    && curl -fsSL "https://raw.githubusercontent.com/snakers4/silero-vad/${SILERO_VAD_TAG}/src/silero_vad/data/silero_vad.onnx" \
+        -o /opt/xiaozhi-esp32-server/models/silero-vad/silero_vad.onnx
+
+# Single shared Python 3.12 environment via uv for all three s6 services
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY hassio/dotty/xiaozhi-requirements.txt /tmp/xiaozhi-requirements.txt
 COPY bridge/requirements.txt /tmp/bridge-requirements.txt
 COPY dotty-behaviour/requirements.txt /tmp/behaviour-requirements.txt
-RUN uv python install 3.12 \
-    && uv venv /opt/dotty-venv --python 3.12 \
-    && uv pip install --python /opt/dotty-venv -r /tmp/bridge-requirements.txt -r /tmp/behaviour-requirements.txt \
-    && rm -f /tmp/bridge-requirements.txt /tmp/behaviour-requirements.txt
+RUN uv pip install --system --no-cache \
+        -r /tmp/xiaozhi-requirements.txt \
+        -r /tmp/bridge-requirements.txt \
+        -r /tmp/behaviour-requirements.txt \
+    && rm -f /tmp/xiaozhi-requirements.txt /tmp/bridge-requirements.txt /tmp/behaviour-requirements.txt
 
 ENTRYPOINT ["/init"]

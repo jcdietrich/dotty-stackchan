@@ -264,16 +264,29 @@ class TestMidiSongs(unittest.TestCase):
         import shutil
         shutil.rmtree(self.root, ignore_errors=True)
 
-    def test_catalogue_lists_midi_alongside_opus(self):
-        names = ["README.md", "macarena.mid", "macarena_lyrics.txt", "purr.opus", "tetris.mid"]
+    def test_catalogue_lists_audio_and_excludes_midi(self):
+        names = ["README.md", "macarena.mid", "macarena_lyrics.txt", "purr.opus", "song.mp3"]
         with patch("os.listdir", return_value=names):
             resp = _run(self.srv._dotty_list_songs(MagicMock()))
-        self.assertEqual(_body(resp)["files"], ["macarena.mid", "purr.opus", "tetris.mid"])
+        self.assertEqual(_body(resp)["files"], ["purr.opus", "song.mp3"])
 
-    def test_midi_asset_is_rendered_with_fluidsynth_and_streamed(self):
+    def test_midi_asset_is_rejected_cleanly(self):
         path = os.path.join(self.root, "tetris.mid")
         with open(path, "wb") as f:
             f.write(b"MThd")
+        conn = MagicMock()
+        conn.headers = {"device-id": "dev1"}
+        conn.sample_rate = 24000
+        conn.client_is_speaking = False
+        _mock_active["dev1"] = conn
+        resp = _run(self.srv._dotty_play_asset(
+            _FakeRequest(data={"asset": path, "device_id": "dev1"})))
+        self.assertEqual(resp.status, 403)
+
+    def test_opus_asset_decoded_via_pydub_without_scipy(self):
+        path = os.path.join(self.root, "purr.opus")
+        with open(path, "wb") as f:
+            f.write(b"OggS")
         conn = MagicMock()
         conn.headers = {"device-id": "dev1"}
         conn.sample_rate = 24000
@@ -284,19 +297,31 @@ class TestMidiSongs(unittest.TestCase):
         conn.websocket.send = AsyncMock()
         _mock_active["dev1"] = conn
 
-        rendered = []
+        fake_seg = MagicMock()
+        fake_seg.set_channels.return_value = fake_seg
+        fake_seg.set_sample_width.return_value = fake_seg
+        fake_seg.set_frame_rate.return_value = fake_seg
+        fake_seg.raw_data = b"\x00\x00" * 2880  # two 60 ms frames
 
-        async def fake_render(midi_path, target_rate, **_kw):
-            rendered.append((midi_path, target_rate))
-            return [b"pkt1", b"pkt2"]
+        fake_pydub = MagicMock()
+        fake_pydub.AudioSegment.from_file.return_value = fake_seg
 
-        handle_mod = MagicMock()
-        handle_mod._encode_midi_to_opus = fake_render
+        class _FakeEnc:
+            def __init__(self, **_kw):
+                self._n = 0
+
+            def encode_pcm_to_opus_stream(self, chunk, end_of_stream=False, callback=None):
+                self._n += 1
+                callback(f"pkt{self._n}".encode())
+
+            def close(self):
+                pass
+
+        fake_oeu = MagicMock(OpusEncoderUtils=_FakeEnc)
         fake_modules = {
-            "core.handle": MagicMock(receiveAudioHandle=handle_mod),
-            "core.handle.receiveAudioHandle": handle_mod,
-            "scipy": MagicMock(),
-            "pydub": MagicMock(),
+            "pydub": fake_pydub,
+            "core.utils": MagicMock(opus_encoder_utils=fake_oeu),
+            "core.utils.opus_encoder_utils": fake_oeu,
         }
         spawned = []
 
@@ -310,7 +335,7 @@ class TestMidiSongs(unittest.TestCase):
         with patch.dict(sys.modules, fake_modules), patch("asyncio.sleep", AsyncMock()):
             _run(go())
 
-        self.assertEqual(rendered, [(path, 24000)])
+        fake_seg.set_frame_rate.assert_called_once_with(24000)
         sent = [c.args[0] for c in conn.websocket.send.await_args_list]
         self.assertEqual([s for s in sent if isinstance(s, bytes)], [b"pkt1", b"pkt2"])
         self.assertEqual(json.loads(sent[0])["state"], "sentence_start")
@@ -331,9 +356,9 @@ class TestAfterTurn(unittest.TestCase):
         self.root = os.path.realpath(tempfile.mkdtemp())
         self._prev_roots = os.environ.get("DOTTY_PLAY_ASSET_ROOTS")
         os.environ["DOTTY_PLAY_ASSET_ROOTS"] = self.root
-        self.path = os.path.join(self.root, "tetris.mid")
+        self.path = os.path.join(self.root, "purr.opus")
         with open(self.path, "wb") as f:
-            f.write(b"MThd")
+            f.write(b"OggS")
 
     def tearDown(self):
         _mock_active.clear()
@@ -359,19 +384,31 @@ class TestAfterTurn(unittest.TestCase):
     def _play(self, conn, body, on_sleep=None):
         """Run the route and its dispatch task. `on_sleep(n)` runs on the
         n-th asyncio.sleep call, standing in for the turn progressing."""
-        async def fake_render(midi_path, target_rate, **_kw):
-            return [b"pkt1", b"pkt2"]
+        fake_seg = MagicMock()
+        fake_seg.set_channels.return_value = fake_seg
+        fake_seg.set_sample_width.return_value = fake_seg
+        fake_seg.set_frame_rate.return_value = fake_seg
+        fake_seg.raw_data = b"\x00\x00" * 2880
 
-        handle_mod = MagicMock()
-        handle_mod._encode_midi_to_opus = fake_render
+        fake_pydub = MagicMock()
+        fake_pydub.AudioSegment.from_file.return_value = fake_seg
+
+        class _FakeEnc:
+            def __init__(self, **_kw):
+                self._n = 0
+
+            def encode_pcm_to_opus_stream(self, chunk, end_of_stream=False, callback=None):
+                self._n += 1
+                callback(f"pkt{self._n}".encode())
+
+            def close(self):
+                pass
+
+        fake_oeu = MagicMock(OpusEncoderUtils=_FakeEnc)
         fake_modules = {
-            "core.handle": MagicMock(receiveAudioHandle=handle_mod),
-            "core.handle.receiveAudioHandle": handle_mod,
-            "scipy": MagicMock(),
-            "pydub": MagicMock(),
-            # _dispatch imports numpy; a real one cannot be re-imported once
-            # patch.dict has dropped it again after an earlier test.
-            "numpy": MagicMock(),
+            "pydub": fake_pydub,
+            "core.utils": MagicMock(opus_encoder_utils=fake_oeu),
+            "core.utils.opus_encoder_utils": fake_oeu,
         }
         sleeps = {"n": 0, "sent_before": []}
 

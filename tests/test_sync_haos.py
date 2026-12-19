@@ -49,7 +49,7 @@ def test_sync_haos_copies_runtime_and_excludes_secrets_and_tests(tmp_path):
     # Excluded files absent
     assert not (target / "dotty-behaviour" / ".venv").exists()
     assert not (target / "dotty-behaviour" / "tests").exists()
-    assert not (target / "custom-providers" / "pi_voice" / "tests").exists()
+    assert not (target / "custom-providers" / "pi_voice").exists()
     assert not list(target.rglob("__pycache__"))
     assert not list(target.rglob(".env"))
 

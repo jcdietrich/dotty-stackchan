@@ -48,7 +48,7 @@ _STUBS = {
 }
 with _stubbed(**_STUBS):
     _spec = _ilu.spec_from_file_location("receive_audio_barge_in_under_test",
-                                         _ROOT / "receiveAudioHandle.py")
+                                         _ROOT / "custom-providers/xiaozhi-patches/receiveAudioHandle.py")
     rah = _ilu.module_from_spec(_spec)  # type: ignore[arg-type]
     _spec.loader.exec_module(rah)  # type: ignore[union-attr]
 

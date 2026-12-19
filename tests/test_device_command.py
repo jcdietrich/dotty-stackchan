@@ -438,7 +438,7 @@ class TestHttpServerWiring(unittest.TestCase):
         # patch surface (the audit found it at twelve sites).
         for path in (
             _PATCHES / "http_server.py",
-            pathlib.Path(__file__).parent.parent / "receiveAudioHandle.py",
+            pathlib.Path(__file__).parent.parent / "custom-providers/xiaozhi-patches/receiveAudioHandle.py",
         ):
             src = path.read_text(encoding="utf-8")
             self.assertNotIn(

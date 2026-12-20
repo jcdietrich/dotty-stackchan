@@ -23,7 +23,6 @@ sync_to_dir() {
     mkdir -p "$dest/data"
 
     # Root runtime files
-    cp "$REPO_ROOT/bridge.py" "$dest/bridge.py"
     cp "$REPO_ROOT/dances.py" "$dest/dances.py"
     cp "$REPO_ROOT/household.example.yaml" "$dest/household.example.yaml"
     if [ -f "$REPO_ROOT/data/agent-base-prompt.txt" ]; then
@@ -31,18 +30,6 @@ sync_to_dir() {
     else
         : > "$dest/data/agent-base-prompt.txt"
     fi
-
-    # bridge/ (exclude caches, tests, env files)
-    rsync -a --delete \
-        --exclude='__pycache__/' \
-        --exclude='*.pyc' \
-        --exclude='.pytest_cache/' \
-        --exclude='.ruff_cache/' \
-        --exclude='tests/' \
-        --exclude='.env' \
-        --exclude='.env.*' \
-        --exclude='.DS_Store' \
-        "$REPO_ROOT/bridge/" "$dest/bridge/"
 
     # dotty-behaviour/ (KEEP dotty-behaviour/logs/ Python package; exclude .venv, tests, caches, env)
     rsync -a --delete \

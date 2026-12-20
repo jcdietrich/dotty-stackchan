@@ -53,21 +53,6 @@ def _read_kid_mode() -> bool:
     return os.environ.get("DOTTY_KID_MODE", "true").lower() in ("1", "true", "yes")
 
 
-_DASHBOARD_PORT = 8081
-
-
-def _dashboard_url() -> str:
-    """Base URL of the bridge dashboard, or "" when it can't be worked out."""
-    explicit = os.environ.get("DOTTY_DASHBOARD_URL", "").strip()
-    if explicit:
-        return explicit.rstrip("/")
-    sibling = os.environ.get("BRIDGE_URL") or os.environ.get("VISION_BRIDGE_URL", "")
-    parsed = urlparse(sibling)
-    if not parsed.hostname:
-        return ""
-    return f"{parsed.scheme or 'http'}://{parsed.hostname}:{_DASHBOARD_PORT}"
-
-
 def _behaviour_url() -> str:
     """Base URL of dotty-behaviour (:8090), or '' when unavailable."""
     explicit = os.environ.get("BEHAVIOUR_URL", "").strip()
@@ -104,31 +89,6 @@ def _report_to_behaviour(payload: dict) -> None:
 
     threading.Thread(
         target=_post, name="dotty-behaviour-voice-turn", daemon=True,
-    ).start()
-
-
-def _report_to_dashboard(path: str, payload: dict) -> None:
-    """Fire-and-forget POST to the bridge dashboard (same contract as PiVoiceLLM)."""
-    base = _dashboard_url()
-    if not base:
-        return
-    headers = {"Content-Type": "application/json"}
-    token = os.environ.get("DOTTY_ADMIN_TOKEN", "").strip()
-    if token:
-        headers["X-Admin-Token"] = token
-    body = json.dumps(payload).encode("utf-8")
-
-    def _post() -> None:
-        try:
-            req = urllib.request.Request(
-                base + path, data=body, headers=headers, method="POST",
-            )
-            urllib.request.urlopen(req, timeout=2).close()
-        except Exception as exc:
-            logger.bind(tag=TAG).debug(f"OpenAICompat dashboard report to {path} failed: {exc}")
-
-    threading.Thread(
-        target=_post, name="dotty-dashboard-report", daemon=True,
     ).start()
 
 
@@ -457,6 +417,5 @@ class LLMProvider(LLMProviderBase):
                 "latency_ms": int((time.monotonic() - started) * 1000),
                 "error": error_msg,
             }
-            _report_to_dashboard("/api/voice/turn", turn_payload)
             if turn_payload["response_text"]:
                 _report_to_behaviour(turn_payload)

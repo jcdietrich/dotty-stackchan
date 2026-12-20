@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- **Retire overlapping services & custom loops (Part C):**
+  - Remove `bridge.py`, `bridge/`, the `dotty-bridge` s6 service, port `8081`, and HA Ingress in favor of the native Home Assistant **Dotty StackChan** MQTT Discovery device (drops the App from 3 Python processes to 2: `xiaozhi-server` + `dotty-behaviour`).
+  - Remove custom `SleepScheduler` (`dotty-behaviour/consumers/sleep_scheduler.py`) in favor of standard Home Assistant automations on `select.dotty_state`.
+  - Remove custom `wttr.in` weather and `gws` Google Calendar polling (`dotty-behaviour/calendar_/` and `routes/calendar.py`) in favor of Home Assistant's native Weather and Calendar integrations.
+  - Add ready-to-paste Lovelace card and bedtime/naptime automation YAML examples to `DOCS.md`.
+
 ## 0.3.0
 
 - **Native Home Assistant Device via MQTT Discovery (Part B):**

@@ -3,7 +3,7 @@
 # ghcr.io/jcdietrich/dotty-base:{amd64,aarch64}.
 #
 # Single Python 3.12 runtime shared by xiaozhi-esp32-server (Wyoming ASR/TTS +
-# ONNX SileroVAD), dotty-behaviour, and bridge.py under s6-overlay v3.
+# ONNX SileroVAD) and dotty-behaviour (HA MQTT Discovery) under s6-overlay v3.
 # No PyTorch, FunASR, faster-whisper, local Piper, scipy, mido, or fluidsynth.
 
 FROM python:3.12-slim
@@ -51,16 +51,14 @@ RUN mkdir -p /opt/xiaozhi-esp32-server/models/silero-vad \
     && curl -fsSL "https://raw.githubusercontent.com/snakers4/silero-vad/${SILERO_VAD_TAG}/src/silero_vad/data/silero_vad.onnx" \
         -o /opt/xiaozhi-esp32-server/models/silero-vad/silero_vad.onnx
 
-# Single shared Python 3.12 environment via uv for all three s6 services
+# Single shared Python 3.12 environment via uv for both s6 services
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 COPY hassio/dotty/xiaozhi-requirements.txt /tmp/xiaozhi-requirements.txt
-COPY bridge/requirements.txt /tmp/bridge-requirements.txt
 COPY dotty-behaviour/requirements.txt /tmp/behaviour-requirements.txt
 RUN uv pip install --system --no-cache \
         -r /tmp/xiaozhi-requirements.txt \
-        -r /tmp/bridge-requirements.txt \
         -r /tmp/behaviour-requirements.txt \
-    && rm -f /tmp/xiaozhi-requirements.txt /tmp/bridge-requirements.txt /tmp/behaviour-requirements.txt \
+    && rm -f /tmp/xiaozhi-requirements.txt /tmp/behaviour-requirements.txt \
     && mkdir -p /opt/xiaozhi-esp32-server/data \
     && printf '{}\n' > /opt/xiaozhi-esp32-server/data/.config.yaml \
     && python3 -c "import sys; sys.path.insert(0, '/opt/xiaozhi-esp32-server'); import core.websocket_server, core.http_server; print('XIAOZHI_IMPORTS_OK')" \

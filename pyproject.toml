@@ -22,7 +22,6 @@ ignore = [
 [tool.coverage.run]
 # Only measure first-party Python — exclude tests, scripts, and firmware.
 source = [
-    "bridge",
     "dotty-behaviour",
 ]
 omit = [
@@ -46,9 +45,6 @@ show_missing = true
 # Tests legitimately mutate sys.path before imports, define throwaway
 # fake-clock lambdas, and pack one-line mock setups on a single line.
 "tests/**" = ["E402", "E702", "E731"]
-# bridge.py has an intentional late `from fastapi import APIRouter` after
-# the admin-router setup block. Refactoring it would just create churn.
-"bridge.py" = ["E402"]
 # xiaozhi-patches are bind-mount overrides that have to preserve upstream
 # file structure (imports after a duck-typed shim class, etc.) — adding a
 # top-level import block would diverge from the source they're patching.

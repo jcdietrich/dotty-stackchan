@@ -425,34 +425,6 @@ HOUSEHOLD_YAML_PATH: str = os.environ.get(
     str(STATE_DIR / "household.yaml"),
 )
 
-# ---------------------------------------------------------------------------
-# Weather + calendar — env-driven external data used by the greeter
-# prompt and the dashboard /api/calendar/today route. CALENDAR_IDS
-# empty (default) → calendar surface is a quiet no-op.
-# ---------------------------------------------------------------------------
-# Empty location makes fetch_weather a no-op (no wttr.in request).
-WEATHER_LOCATION: str = (
-    "" if LOCAL_ONLY else os.environ.get("WEATHER_LOCATION", "Brisbane")
-)
-WEATHER_TTL_SEC: float = _env_float("WEATHER_TTL_SEC", 1800.0)
-
-CALENDAR_TTL_SEC: float = _env_float("CALENDAR_TTL_SEC", 7200.0)
-CALENDAR_IDS: tuple[str, ...] = () if LOCAL_ONLY else tuple(
-    c.strip() for c in os.environ.get("CALENDAR_ID", "").split(",") if c.strip()
-)
-CALENDAR_SA_PATH: str = os.environ.get(
-    "CALENDAR_SA_PATH",
-    str(SECRETS_DIR / "google-calendar-sa.json"),
-)
-GWS_BIN: str = os.environ.get("GWS_BIN", "/usr/local/bin/gws")
-CALENDAR_HOUSEHOLD_BUCKET: str = os.environ.get(
-    "CALENDAR_HOUSEHOLD_BUCKET", "_household"
-)
-CALENDAR_PERSON_PREFIX_RE: str = os.environ.get(
-    "CALENDAR_PERSON_PREFIX_RE",
-    r"^\s*\[(?P<person>[A-Za-z][A-Za-z0-9_-]{0,31})\]\s*(?P<rest>.+)$",
-)
-
 # Proactive greeter state file — env-overridable but defaults under the
 # bind-mounted state dir.
 GREETER_STATE_PATH: str = os.environ.get(

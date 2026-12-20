@@ -36,17 +36,18 @@ def test_sync_haos_copies_runtime_and_excludes_secrets_and_tests(tmp_path):
     assert res.returncode == 0, res.stderr
 
     # Required runtime files present (including dotty-behaviour/logs Python package)
-    assert (target / "bridge.py").is_file()
     assert (target / "dances.py").is_file()
     assert (target / "household.example.yaml").is_file()
-    assert (target / "bridge" / "dashboard.py").is_file()
     assert (target / "dotty-behaviour" / "main.py").is_file()
+    assert (target / "dotty-behaviour" / "consumers" / "ha_mqtt.py").is_file()
     assert (target / "dotty-behaviour" / "logs" / "__init__.py").is_file()
     assert (target / "dotty-behaviour" / "assets" / "purr.opus").is_file()
     assert (target / "custom-providers" / "textUtils.py").is_file()
     assert (target / "custom-providers" / "xiaozhi-patches" / "ota_handler.py").is_file()
 
-    # Excluded files absent
+    # Excluded / retired files absent
+    assert not (target / "bridge.py").exists()
+    assert not (target / "bridge").exists()
     assert not (target / "dotty-behaviour" / ".venv").exists()
     assert not (target / "dotty-behaviour" / "tests").exists()
     assert not (target / "custom-providers" / "pi_voice").exists()
@@ -65,7 +66,7 @@ def test_sync_haos_copies_runtime_and_excludes_secrets_and_tests(tmp_path):
     assert check_ok.returncode == 0, check_ok.stdout + check_ok.stderr
 
     # Mutating a mirrored file causes --check to fail
-    (target / "bridge.py").write_text("# drifted\n", encoding="utf-8")
+    (target / "dances.py").write_text("# drifted\n", encoding="utf-8")
     check_fail = subprocess.run(
         ["bash", str(SYNC_SCRIPT), "--check"],
         cwd=str(REPO_ROOT),

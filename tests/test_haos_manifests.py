@@ -16,18 +16,18 @@ def test_config_yaml_contract():
     assert cfg["slug"] == "dotty"
     assert set(cfg["arch"]) == {"aarch64", "amd64"}
     assert cfg["init"] is False
-    assert cfg["ingress"] is True
-    assert cfg["ingress_port"] == 8081
+    assert "ingress" not in cfg
+    assert "ingress_port" not in cfg
     assert "ingress_entry" not in cfg
     assert cfg["hassio_api"] is True
     assert cfg["hassio_role"] == "default"
+    assert "mqtt:want" in (cfg.get("services") or [])
     assert "homeassistant_api" not in cfg
     assert cfg["map"] == ["share:ro"]
 
-    # Dashboard port is opt-in (null) by default so LAN cannot bypass Ingress auth
     assert cfg["ports"]["8000/tcp"] == 8000
     assert cfg["ports"]["8003/tcp"] == 8003
-    assert cfg["ports"]["8081/tcp"] is None
+    assert "8081/tcp" not in cfg["ports"]
     assert cfg["ports"]["8090/tcp"] == 8090
 
     # Every option has a matching schema entry; secret options use password?
@@ -61,7 +61,7 @@ def test_base_image_workflow_targets_both_arches():
 
 
 def test_s6_overlay_service_tree_and_scripts():
-    expected = {"01-init", "xiaozhi-server", "dotty-behaviour", "dotty-bridge"}
+    expected = {"01-init", "xiaozhi-server", "dotty-behaviour"}
     contents_dir = S6_DIR / "user" / "contents.d"
     registered = {p.name for p in contents_dir.iterdir() if p.is_file()}
     assert registered == expected
@@ -69,7 +69,7 @@ def test_s6_overlay_service_tree_and_scripts():
     assert (S6_DIR / "01-init" / "type").read_text(encoding="utf-8").strip() == "oneshot"
     assert "/command/with-contenv" in (S6_DIR / "01-init" / "up").read_text(encoding="utf-8")
 
-    for svc in ("xiaozhi-server", "dotty-behaviour", "dotty-bridge"):
+    for svc in ("xiaozhi-server", "dotty-behaviour"):
         svc_dir = S6_DIR / svc
         assert (svc_dir / "type").read_text(encoding="utf-8").strip() == "longrun"
         deps = (svc_dir / "dependencies").read_text(encoding="utf-8").splitlines()
@@ -85,7 +85,6 @@ def test_s6_overlay_service_tree_and_scripts():
         HAOS_DIR / "rootfs" / "usr" / "bin" / "fetch_models.sh",
         S6_DIR / "xiaozhi-server" / "run",
         S6_DIR / "dotty-behaviour" / "run",
-        S6_DIR / "dotty-bridge" / "run",
     ]
     for script in scripts:
         res = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)

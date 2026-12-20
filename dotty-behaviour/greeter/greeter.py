@@ -255,24 +255,20 @@ class ProactiveGreeter:
         self, *, identity: str, window: str,
     ) -> str:
         events_summary: list[str] = []
-        try:
-            events = self._calendar.get_events()
-            # `identity` is a canonical person id; calendar events carry
-            # the free-typed `[Name]` title prefix. The resolver expands
-            # the id to every tag that means this person (id, display
-            # name, configured calendar_prefix) so their own events
-            # survive the case/name-space gap (audit 2026-06-06).
-            person_tags = self._resolver.calendar_tags(identity)
-            events_summary = self._calendar.summarize_for_prompt(
-                events,
-                person=person_tags or identity,
-                include_household=True,
-            ) or []
-        except Exception:
-            log.warning(
-                "greeter: calendar lookup failed for %s; continuing without",
-                identity, exc_info=True,
-            )
+        if self._calendar is not None:
+            try:
+                events = self._calendar.get_events()
+                person_tags = self._resolver.calendar_tags(identity)
+                events_summary = self._calendar.summarize_for_prompt(
+                    events,
+                    person=person_tags or identity,
+                    include_household=True,
+                ) or []
+            except Exception:
+                log.warning(
+                    "greeter: calendar lookup failed for %s; continuing without",
+                    identity, exc_info=True,
+                )
 
         prompt = self._build_prompt(
             identity=identity, window=window, events=events_summary,

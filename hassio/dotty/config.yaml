@@ -1,6 +1,6 @@
 name: Dotty StackChan
-description: Self-hosted voice server (xiaozhi-esp32-server), perception/behaviour daemon (dotty-behaviour), and admin dashboard (bridge.py) for M5Stack StackChan
-version: "0.3.0"
+description: Home Assistant OS voice server (xiaozhi-esp32-server) and MQTT Discovery behaviour daemon (dotty-behaviour) for M5Stack StackChan
+version: "0.4.0"
 slug: dotty
 url: "https://github.com/jcdietrich/dotty-stackchan"
 
@@ -17,20 +17,13 @@ hassio_role: default
 services:
   - "mqtt:want"
 
-ingress: true
-ingress_port: 8081
-panel_icon: mdi:robot-happy
-panel_title: Dotty
-
 ports:
   8000/tcp: 8000
   8003/tcp: 8003
-  8081/tcp: null
   8090/tcp: 8090
 ports_description:
   8000/tcp: Xiaozhi WebSocket server (StackChan LAN WiFi)
   8003/tcp: Xiaozhi HTTP / OTA server (StackChan LAN WiFi)
-  8081/tcp: Dotty Admin Dashboard (opt-in LAN port; Ingress works without exposing this)
   8090/tcp: Dotty Behaviour API (perception, vision explain, /api/jane)
 
 map:

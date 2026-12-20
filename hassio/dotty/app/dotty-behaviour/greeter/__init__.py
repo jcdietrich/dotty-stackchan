@@ -12,7 +12,6 @@ Pure lift of bridge/proactive_greeter.py with three adjustments:
      /var/lib/dotty-behaviour/state/.
 """
 
-from .calendar_facade import CalendarFacade
 from .greeter import ProactiveGreeter
 
-__all__ = ["CalendarFacade", "ProactiveGreeter"]
+__all__ = ["ProactiveGreeter"]

@@ -46,4 +46,4 @@ COPY rootfs /
 RUN chmod +x /usr/bin/dotty-init.sh /usr/bin/options_to_config.py /usr/bin/fetch_models.sh \
     && chmod +x /etc/s6-overlay/s6-rc.d/*/run /etc/s6-overlay/s6-rc.d/01-init/up
 
-EXPOSE 8000 8003 8081 8090
+EXPOSE 8000 8003 8090

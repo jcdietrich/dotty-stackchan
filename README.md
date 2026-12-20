@@ -15,7 +15,7 @@
 
 > **Status:** a hobby project with one maintainer, built with heavy AI assistance ([AI_TRANSPARENCY.md](./AI_TRANSPARENCY.md)). It runs end to end on the maintainer's own robot and server, but nobody has verified it on anyone else's hardware yet, and config can still change between releases. Known problems are in the [issue tracker](https://github.com/BrettKinny/dotty-stackchan/issues); bug reports and "this didn't work for me" issues are welcome.
 
-Dotty is a Home Assistant OS-native voice and behaviour stack for the M5Stack StackChan desktop robot. Open-source firmware runs on the robot, and a single slim Home Assistant App (`hassio/dotty/`) bundles [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server), `dotty-behaviour`, and the `bridge.py` admin dashboard (served via Home Assistant Ingress). Speech-to-text and text-to-speech are offloaded to Home Assistant's native **Whisper** (`core_whisper`) and **Piper** (`core_piper`) Wyoming add-ons, while the LLM is pluggable via any OpenAI-compatible API (e.g. Sweetheart Core, Ollama, or OpenRouter).
+Dotty is a Home Assistant OS-native voice and behaviour stack for the M5Stack StackChan desktop robot. Open-source firmware runs on the robot, and a single slim Home Assistant App (`hassio/dotty/`) bundles [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) and `dotty-behaviour` (exposing **Dotty StackChan** as a native Home Assistant device via MQTT Discovery on `core_mosquitto`). Speech-to-text and text-to-speech are offloaded to Home Assistant's native **Whisper** (`core_whisper`) and **Piper** (`core_piper`) Wyoming add-ons, while the LLM is pluggable via any OpenAI-compatible API (e.g. Sweetheart Core, Ollama, or OpenRouter).
 
 Out of the box, Dotty runs in **Kid Mode**. The persona and Kid Mode rules steer replies toward age-appropriate topics, and a blocked-words filter replaces a matching LLM reply before it is spoken. The filter is a backstop that can be bypassed, not a safety guarantee or a substitute for supervision. Turn Kid Mode off for a general-purpose assistant.
 
@@ -39,7 +39,7 @@ Full policy: [`AI_TRANSPARENCY.md`](./AI_TRANSPARENCY.md).
 - **Face expressions:** every reply starts with an emoji that the firmware turns into a face (smile, laugh, sad, surprise, thinking, angry, love, sleepy, neutral). The server makes sure each reply leads with exactly one face the firmware supports.
 - **States, toggles and LEDs:** six states (`idle / talk / story_time / security / sleep / dance`) plus two independent toggles (`kid_mode`, `smart_mode`), all owned by the firmware StateManager and shown on the 12-pixel LED ring. See [`docs/modes.md`](./docs/modes.md).
 - **Privacy sleep:** in `sleep`, the firmware turns off face detection, voice processing and wake-word detection. Only a head touch or an explicit dashboard state change wakes it, not a face or a voice. This stops the normal camera and microphone paths; it is not a hardware power cut.
-- **Scheduled bedtime & naptime:** by default, `dotty-behaviour`'s `SleepScheduler` puts Dotty into privacy `sleep` during bedtime (**20:00–08:00**) and naptime (**14:00–15:00**) local time once quiet `idle` (never interrupting active conversation, stories, dancing, or security). If explicitly woken mid-window, Dotty stays awake while active and returns to `sleep` after 15 minutes of idle; at window end, Dotty wakes silently to `idle`. Configurable via `SLEEP_SCHEDULE_*` env vars (see [`docs/modes.md`](./docs/modes.md#scheduled-bedtime--naptime)).
+- **Native Home Assistant device (MQTT Discovery):** auto-discovers `core_mosquitto` and exposes 14 native HA entities (`select.dotty_state`, `switch.dotty_kid_mode`, `switch.dotty_smart_mode`, `text.dotty_say`, `select.dotty_avatar_skin`, `number.dotty_volume`, `button.dotty_take_photo`, `button.dotty_abort`, connectivity/listening/face/head-pet binary sensors, `sensor.dotty_last_event`, and `sensor.dotty_last_response` with timestamp + full response `text` attribute). Bedtime/naptime schedules and dashboards run natively in Home Assistant automations and Lovelace (see [`hassio/dotty/DOCS.md`](./hassio/dotty/DOCS.md)).
 - **Vision:** the robot's camera can take a photo for a vision model to describe via `dotty-behaviour`'s `/api/vision/explain` endpoint (configurable for local or cloud OpenAI-compatible vision endpoints).
 - **Calendar context:** optional calendar integration adds upcoming events to the conversation.
 - **Hackable:** every seam can be swapped: LLM endpoint, Wyoming ASR/TTS host & voice, persona, dances, and songs.
@@ -67,9 +67,9 @@ On the right ring, **pixel 6 (top) is the face light**: yellow when a face is de
 
 Full state list, colour palette, transition diagram and how each state is implemented: [`docs/modes.md`](./docs/modes.md).
 
-## Web dashboard (locally hosted)
+## Home Assistant dashboard & controls
 
-The dashboard is served at `http://<XIAOZHI_HOST>:8081/ui`. It shows host status, the Kid Mode and Smart Mode toggles, a state switcher, a perception card (face and identity), emoji presets, and a live log of turns, perception events and errors. Light and dark themes follow the system setting. It runs as a small FastAPI service (`bridge.py`) on your own hardware, and no external service sees your data.
+Dotty appears natively under **Settings → Devices & services → MQTT → Dotty StackChan** with 14 entities for state switching, Kid/Smart Mode toggles, `text.dotty_say`, avatar skin, volume, camera photo, stop speaking, live presence/listening sensors, and `sensor.dotty_last_response` (timestamp + full spoken reply in the `text` attribute). Ready-to-paste Lovelace card and bedtime automation YAML live in [`hassio/dotty/DOCS.md`](./hassio/dotty/DOCS.md).
 
 <p align="center">
   <img src="docs/assets/dashboard-light.png" alt="Dotty dashboard, light theme" width="48%">
@@ -88,7 +88,8 @@ The dashboard is served at `http://<XIAOZHI_HOST>:8081/ui`. It shows host status
 | Component | Host | Notes |
 |---|---|---|
 | StackChan (device) | ESP32-S3 on the desk | Firmware from the `BrettKinny/StackChan` fork (see `SETUP.md`) |
-| Dotty StackChan App | Home Assistant OS | Single `python:3.12-slim` container: `xiaozhi-esp32-server` (:8000/:8003), `dotty-behaviour` (:8090), `bridge.py` dashboard (HA Ingress) |
+| Dotty StackChan App | Home Assistant OS | Single `python:3.12-slim` container (~163 MB RAM): `xiaozhi-esp32-server` (:8000/:8003) and `dotty-behaviour` (:8090 + HA MQTT Discovery) |
+| Mosquitto (`core_mosquitto`) | Home Assistant OS | Native HA MQTT broker auto-discovered via Supervisor `services: ["mqtt:want"]` |
 | Whisper (`core_whisper`) | Home Assistant OS | Native HA Wyoming ASR add-on (`core-whisper:10300`) |
 | Piper (`core_piper`) | Home Assistant OS | Native HA Wyoming TTS add-on (`core-piper:10200`) |
 | Admin workstation | any LAN box | Firmware builds/flashing and local unit tests |

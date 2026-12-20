@@ -36,11 +36,10 @@ The voice path runs through `OpenAICompat` (pointing at Sweetheart Core or any O
                    │    ├─ ASR: Wyoming → core-whisper:10300 (HA Whisper add-on)
                    │    ├─ TTS: Wyoming → core-piper:10200 (HA Piper add-on, e.g. en_US-bobby-medium)
                    │    └─ LLM: OpenAICompat → Sweetheart Core / Ollama / OpenAI-compatible API
-                   ├─ dotty-behaviour (:8090 — perception, vision, ambient consumers, greeter)
-                   └─ bridge.py (:8081 — admin dashboard served via Home Assistant Ingress at /ui)
+                   └─ dotty-behaviour (:8090 — perception, vision, ambient consumers, greeter, HA MQTT Discovery → core-mosquitto:1883)
 ```
 
-All three Dotty services run inside one Home Assistant App container on HAOS; ASR and TTS run in Home Assistant's native `core_whisper` and `core_piper` add-ons.
+Both Dotty services run inside one Home Assistant App container on HAOS (~163 MB RAM); ASR, TTS, and MQTT run in Home Assistant's native `core_whisper`, `core_piper`, and `core_mosquitto` add-ons.
 
 See `README.md` and `hassio/dotty/DOCS.md` for installation and visual architecture diagrams.
 
@@ -54,8 +53,7 @@ See `README.md` and `hassio/dotty/DOCS.md` for installation and visual architect
 
 - **Home Assistant App packaging**: `hassio/dotty/` (`config.yaml`, `Dockerfile.base`, `Dockerfile`, `rootfs/`, and synced `app/` mirror)
 - **Custom Xiaozhi providers & patches**: `custom-providers/` (`asr/wyoming_asr.py`, `tts/wyoming_tts.py`, `vad/silero_onnx.py`, `openai_compat/openai_compat.py`, `xiaozhi-patches/`)
-- **Admin dashboard**: `bridge.py` + `bridge/`
-- **Perception & ambient behaviour**: `dotty-behaviour/`
+- **Perception, behaviour & HA MQTT Discovery**: `dotty-behaviour/` (including `consumers/ha_mqtt.py`)
 - **Voice staging helper**: `scripts/stage-haos-piper-voice.py` (stages `en_US-bobby-medium` into HAOS `/share/piper/`)
 
 ## Ports
@@ -64,20 +62,18 @@ See `README.md` and `hassio/dotty/DOCS.md` for installation and visual architect
 |---------|------|------|----------|
 | xiaozhi WebSocket | HAOS LAN IP | 8000 | ws:// |
 | xiaozhi OTA/HTTP + Admin | HAOS LAN IP | 8003 | http:// |
-| dashboard service (`bridge.py`) | HA Ingress (optional LAN) | 8081 | http:// (`/ui`) |
-| dotty-behaviour (perception, vision, greeter) | HAOS LAN IP | 8090 | http:// |
+| dotty-behaviour (perception, vision, greeter, MQTT bridge) | HAOS LAN IP | 8090 | http:// |
 
 ## Config Files to Know
 
-- `hassio/dotty/config.yaml` — HAOS App manifest, options schema (`host_ip`, `llm_*`, `wyoming_asr_*`, `wyoming_tts_*`, etc.), and Ingress config.
-- `hassio/dotty/rootfs/usr/bin/options_to_config.py` — translates HAOS `/data/options.json` into Xiaozhi's `.config.yaml` and `/run/dotty/env`.
+- `hassio/dotty/config.yaml` — HAOS App manifest, `services: ["mqtt:want"]`, and options schema (`host_ip`, `llm_*`, `wyoming_asr_*`, `wyoming_tts_*`, `mqtt_*`).
+- `hassio/dotty/rootfs/usr/bin/options_to_config.py` — translates HAOS `/data/options.json` (plus Supervisor `/services/mqtt` discovery) into Xiaozhi's `.config.yaml` and `/data/dotty/.env`.
 - `custom-providers/asr/wyoming_asr.py` — Wyoming TCP ASR provider (`core-whisper:10300`).
 - `custom-providers/tts/wyoming_tts.py` — Wyoming TCP TTS provider (`core-piper:10200`) with streaming resampling and immediate barge-in abort.
-- `custom-providers/vad/silero_onnx.py` — ONNX Runtime SileroVAD v5 provider (no PyTorch).
-- `custom-providers/openai_compat/openai_compat.py` — OpenAI-compatible LLM provider.
+- `custom-providers/vad/silero_onnx.py` — ONNX Runtime SileroVAD v5 provider (decodes Opus via `opuslib_next`, no PyTorch).
+- `custom-providers/openai_compat/openai_compat.py` — OpenAI-compatible LLM provider (relays `voice_turn` events to `dotty-behaviour` for `sensor.dotty_last_response`).
 - `custom-providers/xiaozhi-patches/{http_server,websocket_server,portal_bridge,receiveAudioHandle,textMessageHandlerRegistry,connection,ota_handler}.py` — drop-in overrides against upstream `xiaozhi-esp32-server`.
-- `bridge.py` — the **admin dashboard** service (FastAPI, port 8081, served at `/ui` via HA Ingress).
-- `dotty-behaviour/` — FastAPI service (port 8090): perception event bus, ambient consumers, vision/audio explain endpoints, proactive greeter, and calendar context.
+- `dotty-behaviour/` — FastAPI service (port 8090): perception event bus, ambient consumers, vision/audio explain endpoints, proactive greeter, and Home Assistant MQTT Discovery (`consumers/ha_mqtt.py`, 14 entities).
 - `personas/default.md` — default robot persona prompt (swappable).
 
 ## Emotion/Expression Protocol
@@ -92,8 +88,7 @@ Two layers enforce this:
 ## Key Directories
 
 - `custom-providers/` — custom Wyoming ASR/TTS, SileroOnnx VAD, OpenAICompat LLM, and Xiaozhi patches
-- `bridge/` — supporting modules for the `bridge.py` dashboard service (dashboard UI, templates, static assets, CSRF, metrics)
-- `dotty-behaviour/` — perception, ambient behaviour, vision explain, and greeter service
+- `dotty-behaviour/` — perception, ambient behaviour, vision explain, greeter, and HA MQTT Discovery service
 - `firmware/` — StackChan firmware submodule (`BrettKinny/StackChan@dotty`), remote config, and server-side OTA assets
 - `personas/` — swappable robot persona prompts
 - `hassio/dotty/` — Home Assistant App packaging (`config.yaml`, `Dockerfile.base`, `Dockerfile`, s6-overlay `rootfs/`, and synced `app/` mirror; maintain parity with `scripts/sync-haos.sh`)
@@ -114,7 +109,7 @@ Run `make help` for the full list. Key targets:
 
 - **Change TTS voice**: Set `wyoming_tts_voice` in the Dotty HAOS App configuration (e.g. `en_US-bobby-medium`, staged into `/share/piper/` via `scripts/stage-haos-piper-voice.py`) and restart the App.
 - **Change system prompt**: Edit `persona_name` / `custom_prompt` in HAOS App options or mount `/share/dotty/.config.yaml`.
-- **Sync HA App mirror**: `scripts/sync-haos.sh` (verify parity with `scripts/sync-haos.sh --check`) after editing `bridge.py`, `bridge/`, `dotty-behaviour/`, `custom-providers/`, `personas/`, `songs/`, or `dances.py`.
+- **Sync HA App mirror**: `scripts/sync-haos.sh` (verify parity with `scripts/sync-haos.sh --check`) after editing `dotty-behaviour/`, `custom-providers/`, `personas/`, `songs/`, or `dances.py`.
 
 ## Firmware iteration
 

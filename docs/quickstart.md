@@ -62,8 +62,8 @@ python3 scripts/stage-haos-piper-voice.py --dest /share/piper
 2. Install **Dotty StackChan**.
 3. Configure `host_ip` (your HAOS LAN IP), `llm_url`, `llm_model`, and
    `llm_api_key` (and `wyoming_tts_voice` if not using `en_US-bobby-medium`).
-4. Start the App and open **Dotty** in the Home Assistant sidebar (Ingress).
-   Verify both Wyoming Whisper and Piper show healthy in the status strip.
+4. Start the App. **Dotty StackChan** automatically appears under
+   **Settings → Devices & services → MQTT** with 14 native HA entities.
 
 ## 4. Connect the robot
 
@@ -118,7 +118,7 @@ The face expression changes to match the response emoji.
 | OTA (compile into firmware or set in hotspot portal) | `http://<HAOS_LAN_IP>:8003/xiaozhi/ota/` | The robot on boot |
 | WebSocket | `ws://<HAOS_LAN_IP>:8000/xiaozhi/v1/` | The robot after OTA handshake |
 | Perception / ambient events | `http://<HAOS_LAN_IP>:8090` | xiaozhi-server → dotty-behaviour |
-| Admin dashboard | Home Assistant sidebar (**Dotty**, via Ingress) | Humans (authenticated via HA) |
+| Controls & telemetry | Home Assistant → **Devices & services → MQTT → Dotty StackChan** | Humans & HA automations |
 
 ## Common operations
 

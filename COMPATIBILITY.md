@@ -3,9 +3,9 @@
 ## What this document covers
 
 This document defines the contract between the StackChan firmware and the
-Home Assistant OS Dotty App (`hassio/dotty/`): `xiaozhi-esp32-server`,
-`dotty-behaviour`, and the `bridge.py` dashboard service, plus the Home Assistant
-Wyoming add-ons (`core_whisper` and `core_piper`). It describes what each
+Home Assistant OS Dotty App (`hassio/dotty/`): `xiaozhi-esp32-server` and
+`dotty-behaviour`, plus the Home Assistant add-ons (`core_whisper`,
+`core_piper`, and `core_mosquitto`). It describes what each
 component exposes, what counts as a breaking change, and how to upgrade safely.
 
 For protocol wire formats see `docs/protocols.md`.
@@ -15,10 +15,9 @@ For protocol wire formats see `docs/protocols.md`.
 | Component | Current Version | Protocol / Interface | Breaking Change Policy |
 |---|---|---|---|
 | StackChan firmware (`BrettKinny/StackChan@dotty`) | `fw-v1.3.5` release; submodule `c074907` | Xiaozhi WebSocket protocol, MCP over WS (JSON-RPC 2.0), StateManager event contract | Build the pinned submodule; do not substitute the official upstream tree or OTA-update without coordinated verification |
-| Dotty HAOS App (`hassio/dotty/`) | `0.2.0` (`python:3.12-slim` base + `xiaozhi-esp32-server v0.9.3`) | Xiaozhi WS/OTA/Admin, `SileroOnnx` VAD, Wyoming ASR/TTS clients, `OpenAICompat` LLM | Keep `hassio/dotty/app/` synced with `scripts/sync-haos.sh`; test HAOS option migration |
-| Home Assistant Wyoming add-ons | `core_whisper` (`:10300`), `core_piper` (`:10200`) | Wyoming TCP protocol (`describe`, `transcribe`, `synthesize`) | Dotty requires both add-ons running on the HAOS internal network |
-| dotty-behaviour | Bundled in Dotty HAOS App | HTTP API (`/api/perception/*`, `/api/vision/*`, `/api/audio/*`, `/health`) | Endpoint signatures stable; perception event-schema changes require firmware + xiaozhi review |
-| bridge.py (dashboard) | Bundled in Dotty HAOS App | `/ui` dashboard (HA Ingress), `/admin/*`, `/health` | Admin route changes require updating dashboard callers |
+| Dotty HAOS App (`hassio/dotty/`) | `0.4.0` (`python:3.12-slim` base + `xiaozhi-esp32-server v0.9.3`) | Xiaozhi WS/OTA/Admin, `SileroOnnx` VAD, Wyoming ASR/TTS clients, `OpenAICompat` LLM | Keep `hassio/dotty/app/` synced with `scripts/sync-haos.sh`; test HAOS option migration |
+| Home Assistant add-ons | `core_whisper` (`:10300`), `core_piper` (`:10200`), `core_mosquitto` (`:1883`) | Wyoming TCP protocol (`describe`, `transcribe`, `synthesize`) + HA MQTT Discovery | Dotty uses native HA add-ons over the HAOS internal network |
+| dotty-behaviour | Bundled in Dotty HAOS App | HTTP API (`/api/perception/*`, `/api/vision/*`, `/api/audio/*`, `/health`) + 14 HA MQTT Discovery entities | Endpoint signatures stable; perception event-schema changes require firmware + xiaozhi review |
 
 The public `fw-v1.3.5` superproject tag (2026-10-29) is the current
 coordinated release pointer. It pins firmware submodule `c074907` and the
@@ -67,8 +66,8 @@ deployment record.
    companions), and the bridge state directory. This repo does not currently
    ship an automated backup script.
 3. **Upgrade one component at a time.** Validate with a health check
-   (`curl http://<XIAOZHI_HOST>:8090/health` and `:8081/health`) plus a live
-   voice turn before moving to the next component.
+   (`curl http://<HAOS_LAN_IP>:8090/health` and `:8003/xiaozhi/ota/`) plus a live
+   voice turn and HA MQTT entity check before moving to the next component.
 4. **Tail logs during validation.** Watch the xiaozhi-server, dotty-pi,
    dotty-behaviour, and bridge container logs together to catch mismatches.
 5. **Roll back if broken.** Restore from the backup taken in step 2 and
